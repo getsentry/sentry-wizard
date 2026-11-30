@@ -106,6 +106,39 @@ xcuserdata/
       });
     });
 
+    describe("contains '/.sentryclirc'", () => {
+      it('should not append the .sentryclirc file to the .gitignore file', () => {
+        // -- Arrange --
+        fs.writeFileSync(gitignorePath, 'xcuserdata/\n/.sentryclirc\n');
+
+        // -- Act --
+        configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
+
+        // -- Assert --
+        expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(
+          'xcuserdata/\n/.sentryclirc\n',
+        );
+      });
+    });
+
+    describe("only mentions '.sentryclirc' in a comment or another pattern", () => {
+      it('should append the .sentryclirc file to the .gitignore file', () => {
+        // -- Arrange --
+        fs.writeFileSync(
+          gitignorePath,
+          '# .sentryclirc\n.sentryclirc.example\n',
+        );
+
+        // -- Act --
+        configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
+
+        // -- Assert --
+        expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(
+          '# .sentryclirc\n.sentryclirc.example\n\n.sentryclirc\n',
+        );
+      });
+    });
+
     describe("does not contain '.sentryclirc'", () => {
       it('should append the .sentryclirc file to the .gitignore file', () => {
         // -- Arrange --
