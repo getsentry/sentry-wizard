@@ -34,19 +34,16 @@ describe('angular-wizard', () => {
       const args = getInitCallArgs('https://example.com', {
         performance: true,
         replay: true,
-        logs: true,
       });
       expect(args).toMatchInlineSnapshot(`
         {
           "dsn": "https://example.com",
-          "enableLogs": true,
           "integrations": [
             {},
             {},
           ],
           "replaysOnErrorSampleRate": 1,
           "replaysSessionSampleRate": 0.1,
-          "sendDefaultPii": true,
           "tracesSampleRate": 1,
         }
       `);
@@ -56,19 +53,16 @@ describe('angular-wizard', () => {
       const args = getInitCallArgs('https://example.com', {
         performance: false,
         replay: true,
-        logs: true,
       });
 
       expect(args).toMatchInlineSnapshot(`
         {
           "dsn": "https://example.com",
-          "enableLogs": true,
           "integrations": [
             {},
           ],
           "replaysOnErrorSampleRate": 1,
           "replaysSessionSampleRate": 0.1,
-          "sendDefaultPii": true,
         }
       `);
     });
@@ -77,27 +71,6 @@ describe('angular-wizard', () => {
       const args = getInitCallArgs('https://example.com', {
         performance: true,
         replay: false,
-        logs: true,
-      });
-
-      expect(args).toMatchInlineSnapshot(`
-        {
-          "dsn": "https://example.com",
-          "enableLogs": true,
-          "integrations": [
-            {},
-          ],
-          "sendDefaultPii": true,
-          "tracesSampleRate": 1,
-        }
-      `);
-    });
-
-    it('returns the correct init call arguments when logs are disabled', () => {
-      const args = getInitCallArgs('https://example.com', {
-        performance: true,
-        replay: true,
-        logs: false,
       });
 
       expect(args).toMatchInlineSnapshot(`
@@ -105,11 +78,7 @@ describe('angular-wizard', () => {
           "dsn": "https://example.com",
           "integrations": [
             {},
-            {},
           ],
-          "replaysOnErrorSampleRate": 1,
-          "replaysSessionSampleRate": 0.1,
-          "sendDefaultPii": true,
           "tracesSampleRate": 1,
         }
       `);
@@ -119,13 +88,11 @@ describe('angular-wizard', () => {
       const args = getInitCallArgs('https://example.com', {
         performance: false,
         replay: false,
-        logs: false,
       });
 
       expect(args).toMatchInlineSnapshot(`
         {
           "dsn": "https://example.com",
-          "sendDefaultPii": true,
         }
       `);
     });

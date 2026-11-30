@@ -57,7 +57,7 @@ describe('instrumentClientEntry', () => {
       'test-dsn',
       true,
       true,
-      true,
+      false,
       false,
       true,
     );
@@ -72,7 +72,6 @@ describe('instrumentClientEntry', () => {
     expect(modifiedContent).toContain('integrations: [');
     expect(modifiedContent).toContain('Sentry.reactRouterTracingIntegration()');
     expect(modifiedContent).toContain('Sentry.replayIntegration(');
-    expect(modifiedContent).toContain('enableLogs: true');
     expect(modifiedContent).toContain('onError={Sentry.sentryOnError}');
   });
 
@@ -96,7 +95,6 @@ describe('instrumentClientEntry', () => {
     expect(modifiedContent).toContain('integrations: [');
     expect(modifiedContent).toContain('Sentry.reactRouterTracingIntegration()');
     expect(modifiedContent).not.toContain('Sentry.replayIntegration()');
-    expect(modifiedContent).not.toContain('enableLogs: true');
   });
 
   it('should add Sentry initialization with only replay enabled', async () => {
@@ -121,32 +119,6 @@ describe('instrumentClientEntry', () => {
       'Sentry.reactRouterTracingIntegration()',
     );
     expect(modifiedContent).toContain('Sentry.replayIntegration(');
-    expect(modifiedContent).not.toContain('enableLogs: true');
-  });
-
-  it('should add Sentry initialization with only logs enabled', async () => {
-    const basicContent = fs.readFileSync(
-      path.join(fixturesDir, 'basic.tsx'),
-      'utf8',
-    );
-
-    fs.writeFileSync(tmpFile, basicContent);
-
-    await instrumentClientEntry(tmpFile, 'test-dsn', false, false, true);
-
-    const modifiedContent = fs.readFileSync(tmpFile, 'utf8');
-
-    expect(modifiedContent).toContain(
-      'import * as Sentry from "@sentry/react-router";',
-    );
-    expect(modifiedContent).toContain('Sentry.init({');
-    expect(modifiedContent).toContain('dsn: "test-dsn"');
-    expect(modifiedContent).toContain('integrations: [');
-    expect(modifiedContent).not.toContain(
-      'Sentry.reactRouterTracingIntegration()',
-    );
-    expect(modifiedContent).not.toContain('Sentry.replayIntegration()');
-    expect(modifiedContent).toContain('enableLogs: true');
   });
 
   it('should add minimal Sentry initialization when all features are disabled', async () => {
@@ -171,7 +143,47 @@ describe('instrumentClientEntry', () => {
       'Sentry.reactRouterTracingIntegration()',
     );
     expect(modifiedContent).not.toContain('Sentry.replayIntegration()');
-    expect(modifiedContent).not.toContain('enableLogs: true');
+  });
+
+  it('should write the dataCollection preset when reduceDataCollection is true', async () => {
+    const basicContent = fs.readFileSync(
+      path.join(fixturesDir, 'basic.tsx'),
+      'utf8',
+    );
+
+    fs.writeFileSync(tmpFile, basicContent);
+
+    await instrumentClientEntry(tmpFile, 'test-dsn', true, true, true);
+
+    const modifiedContent = fs.readFileSync(tmpFile, 'utf8');
+
+    expect(modifiedContent).toContain('userInfo: false,');
+    expect(modifiedContent).toContain(
+      'httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] }',
+    );
+    expect(modifiedContent).not.toContain('// userInfo: false,');
+    expect(modifiedContent).not.toContain(
+      'uncomment the lines below. For more info visit:',
+    );
+  });
+
+  it('should keep the commented dataCollection hint when reduceDataCollection is false', async () => {
+    const basicContent = fs.readFileSync(
+      path.join(fixturesDir, 'basic.tsx'),
+      'utf8',
+    );
+
+    fs.writeFileSync(tmpFile, basicContent);
+
+    await instrumentClientEntry(tmpFile, 'test-dsn', true, true, false);
+
+    const modifiedContent = fs.readFileSync(tmpFile, 'utf8');
+
+    expect(modifiedContent).toContain('// userInfo: false,');
+    expect(modifiedContent).toContain('// httpBodies: [],');
+    expect(modifiedContent).toContain(
+      'uncomment the lines below. For more info visit:',
+    );
   });
 
   it('should not add Sentry.init when Sentry content already exists but still add onError', async () => {
@@ -187,7 +199,7 @@ describe('instrumentClientEntry', () => {
       'test-dsn',
       true,
       true,
-      true,
+      false,
       false,
       true,
     );
@@ -290,11 +302,11 @@ describe('instrumentClientEntry', () => {
       const modifiedContent = fs.readFileSync(tmpFile, 'utf8');
 
       expect(modifiedContent).toContain(
-        'const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });',
+        'const tracing = Sentry.reactRouterTracingIntegration();',
       );
       expect(modifiedContent).toContain('integrations: [tracing]');
       expect(modifiedContent).toContain(
-        'unstable_instrumentations={[tracing.clientInstrumentation]}',
+        'instrumentations={[tracing.clientInstrumentation]}',
       );
     });
 
@@ -311,13 +323,13 @@ describe('instrumentClientEntry', () => {
       const modifiedContent = fs.readFileSync(tmpFile, 'utf8');
 
       expect(modifiedContent).toContain(
-        'const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });',
+        'const tracing = Sentry.reactRouterTracingIntegration();',
       );
       expect(modifiedContent).toContain(
         'integrations: [tracing, Sentry.replayIntegration()]',
       );
       expect(modifiedContent).toContain(
-        'unstable_instrumentations={[tracing.clientInstrumentation]}',
+        'instrumentations={[tracing.clientInstrumentation]}',
       );
     });
 
@@ -340,13 +352,11 @@ describe('instrumentClientEntry', () => {
 
       const modifiedContent = fs.readFileSync(tmpFile, 'utf8');
 
-      expect(modifiedContent).not.toContain(
-        'const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });',
-      );
+      expect(modifiedContent).not.toContain('const tracing');
       expect(modifiedContent).toContain(
         'Sentry.reactRouterTracingIntegration()',
       );
-      expect(modifiedContent).not.toContain('unstable_instrumentations');
+      expect(modifiedContent).not.toContain('instrumentations');
     });
   });
 });

@@ -12,6 +12,7 @@ import chalk from 'chalk';
 // @ts-expect-error - magicast is ESM and TS complains about that. It works though
 import { loadFile, writeFile } from 'magicast';
 import { hasSentryContent } from '../../utils/ast-utils';
+import { getDataCollectionBlock } from '../templates';
 import { getAfterImportsInsertionIndex } from './utils';
 
 export async function instrumentClientEntry(
@@ -19,7 +20,7 @@ export async function instrumentClientEntry(
   dsn: string,
   enableTracing: boolean,
   enableReplay: boolean,
-  enableLogs: boolean,
+  reduceDataCollection: boolean,
   useInstrumentationAPI = false,
   useOnError = false,
 ): Promise<void> {
@@ -43,13 +44,12 @@ export async function instrumentClientEntry(
       }
 
       initContent = `
-const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });
+const tracing = Sentry.reactRouterTracingIntegration();
 
 Sentry.init({
   dsn: "${dsn}",
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
   integrations: [${integrations.join(', ')}],
-  ${enableLogs ? 'enableLogs: true,' : ''}
   tracesSampleRate: 1.0,
   tracePropagationTargets: [/^\\//, /^https:\\/\\/yourserver\\.io\\/api/],${
     enableReplay
@@ -69,9 +69,8 @@ Sentry.init({
       initContent = `
 Sentry.init({
   dsn: "${dsn}",
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
   integrations: [${integrations.join(', ')}],
-  ${enableLogs ? 'enableLogs: true,' : ''}
   tracesSampleRate: ${enableTracing ? '1.0' : '0'},${
         enableTracing
           ? '\n  tracePropagationTargets: [/^\\//, /^https:\\/\\/yourserver\\.io\\/api/],'
@@ -112,7 +111,7 @@ Sentry.init({
       props.push('onError={Sentry.sentryOnError}');
     }
     if (addInstrProp) {
-      props.push('unstable_instrumentations={[tracing.clientInstrumentation]}');
+      props.push('instrumentations={[tracing.clientInstrumentation]}');
     }
     clack.log.warn(
       `Could not find ${chalk.cyan(
@@ -201,7 +200,7 @@ function addOnErrorToHydratedRouter(ast: t.Program): boolean {
 function addInstrumentationPropsToHydratedRouter(ast: t.Program): boolean {
   return addPropToHydratedRouter(
     ast,
-    'unstable_instrumentations',
+    'instrumentations',
     recast.types.builders.arrayExpression([
       recast.types.builders.memberExpression(
         recast.types.builders.identifier('tracing'),

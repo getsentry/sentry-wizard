@@ -97,9 +97,6 @@ describe.sequential('Sveltekit', () => {
 
   tracesSampleRate: 1.0,
 
-  // Enable logs to be sent to Sentry
-  enableLogs: true,
-
   // This sets the sample rate to be 10%. You may want this to be 100% while
   // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
@@ -111,9 +108,12 @@ describe.sequential('Sveltekit', () => {
   // If you don't want to use Session Replay, just remove the line below:
   integrations: [replayIntegration()],
 
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },
 });`,
         'export const handleError = handleErrorWithSentry(',
       ]);
@@ -127,13 +127,12 @@ describe.sequential('Sveltekit', () => {
 
   tracesSampleRate: 1.0,
 
-  // Enable logs to be sent to Sentry
-  enableLogs: true,
-
-
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },
 
   // uncomment the line below to enable Spotlight (https://spotlightjs.com)
   // spotlight: import.meta.env.DEV,
@@ -229,8 +228,12 @@ describe.sequential('Sveltekit', () => {
     replaysSessionSampleRate: 0.1,
     replaysOnErrorSampleRate: 1,
     integrations: [Sentry.replayIntegration()],
-    enableLogs: true,
-    sendDefaultPii: true
+    dataCollection: {
+      // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+      // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#dataCollection
+      // userInfo: false,
+      // httpBodies: [],
+    },
 })`,
         'export const handleError = Sentry.handleErrorWithSentry(',
       ]);
@@ -242,8 +245,12 @@ describe.sequential('Sveltekit', () => {
         `Sentry.init({
     dsn: "${TEST_ARGS.PROJECT_DSN}",
     tracesSampleRate: 1,
-    enableLogs: true,
-    sendDefaultPii: true
+    dataCollection: {
+      // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+      // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#dataCollection
+      // userInfo: false,
+      // httpBodies: [],
+    },
 })`,
         'export const handleError = Sentry.handleErrorWithSentry();',
       ]);
@@ -276,13 +283,16 @@ async function runWizardOnSvelteKitProject(
     .respondWith(KEYS.DOWN, KEYS.DOWN, KEYS.ENTER)
     .whenAsked('Please select your package manager.')
     .respondWith(KEYS.DOWN, KEYS.ENTER)
-    .whenAsked('Do you want to enable Tracing', {
-      timeout: 90_000, // package installation can take a while in CI
-    })
+    .whenAsked(
+      'Do you want to reduce this to avoid sending personally identifiable information',
+      {
+        timeout: 90_000, // package installation can take a while in CI
+      },
+    )
+    .respondWith(KEYS.ENTER) // No
+    .whenAsked('Do you want to enable Tracing')
     .respondWith(KEYS.ENTER)
     .whenAsked('Do you want to enable Session Replay')
-    .respondWith(KEYS.ENTER)
-    .whenAsked('Do you want to enable Logs')
     .respondWith(KEYS.ENTER)
     .whenAsked('Do you want to create an example page')
     .respondWith(KEYS.ENTER)

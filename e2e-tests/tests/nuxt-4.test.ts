@@ -4,6 +4,7 @@ import {
   TEST_ARGS,
   checkEnvBuildPlugin,
   checkFileContents,
+  checkFileDoesNotContain,
   checkFileExists,
   checkIfBuilds,
   checkIfRunsOnProdMode,
@@ -30,32 +31,25 @@ describe('Nuxt-4', () => {
       )
       .whenAsked('Please select your package manager.')
       .respondWith(KEYS.DOWN, KEYS.ENTER)
-      .whenAsked('Do you want to add an override for @vercel/nft')
-      .respondWith(KEYS.ENTER)
       .expectOutput('Installing @sentry/nuxt')
       .expectOutput('Installed @sentry/nuxt', {
         timeout: 240_000,
       })
+      .whenAsked(
+        'Do you want to reduce this to avoid sending personally identifiable information',
+      )
+      .respondWith(KEYS.ENTER) // No
       .expectOutput('Created .env.sentry-build-plugin')
-      .whenAsked('Please select your deployment platform')
-      .respondWith(KEYS.DOWN, KEYS.DOWN, KEYS.DOWN, KEYS.ENTER)
       .expectOutput('Added Sentry Nuxt Module to nuxt.config.ts')
       .whenAsked('Do you want to enable Tracing')
       .respondWith(KEYS.ENTER)
       .whenAsked('Do you want to enable Session Replay')
-      .respondWith(KEYS.ENTER)
-      .whenAsked('Do you want to enable Logs')
       .respondWith(KEYS.ENTER)
       .expectOutput('Created new sentry.server.config.ts')
       .expectOutput('Created new sentry.client.config.ts')
       .whenAsked('Do you want to create an example page')
       .respondWith(KEYS.ENTER)
       .expectOutput('Created app/pages/index.vue.')
-      .expectOutput(
-        'After building your Nuxt app, you need to --import the Sentry server config file when running your app',
-      )
-      .whenAsked('Do you want to open the docs?')
-      .respondWith(KEYS.RIGHT, KEYS.ENTER) // no
       .whenAsked(
         'Optionally add a project-scoped MCP server configuration for the Sentry MCP?',
       )
@@ -101,6 +95,10 @@ describe('Nuxt-4', () => {
       "  client: 'hidden'",
       '}',
     ]);
+    checkFileDoesNotContain(
+      path.resolve(projectDir, 'nuxt.config.ts'),
+      'autoInjectServerSentry',
+    );
   });
 
   test('sentry.client.config.ts contents', () => {
@@ -121,11 +119,12 @@ describe('Nuxt-4', () => {
       '  replaysOnErrorSampleRate: 1.0,',
       "  // If you don't want to use Session Replay, just remove the line below:",
       '  integrations: [Sentry.replayIntegration()],',
-      '  // Enable logs to be sent to Sentry',
-      '  enableLogs: true,',
-      `  // Enable sending of user PII (Personally Identifiable Information)`,
-      '  // https://docs.sentry.io/platforms/javascript/guides/nuxt/configuration/options/#sendDefaultPii',
-      '  sendDefaultPii: true,',
+      '  dataCollection: {',
+      '    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:',
+      '    // https://docs.sentry.io/platforms/javascript/guides/nuxt/configuration/options/#dataCollection',
+      '    // userInfo: false,',
+      '    // httpBodies: [],',
+      '  },',
       "  // Setting this option to true will print useful information to the console while you're setting up Sentry.",
       '  debug: false,',
       '});',
@@ -140,11 +139,12 @@ describe('Nuxt-4', () => {
       '  // We recommend adjusting this value in production, or using tracesSampler',
       '  // for finer control',
       '  tracesSampleRate: 1.0,',
-      '  // Enable logs to be sent to Sentry',
-      '  enableLogs: true,',
-      '  // Enable sending of user PII (Personally Identifiable Information)',
-      '  // https://docs.sentry.io/platforms/javascript/guides/nuxt/configuration/options/#sendDefaultPii',
-      '  sendDefaultPii: true,',
+      '  dataCollection: {',
+      '    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:',
+      '    // https://docs.sentry.io/platforms/javascript/guides/nuxt/configuration/options/#dataCollection',
+      '    // userInfo: false,',
+      '    // httpBodies: [],',
+      '  },',
       "  // Setting this option to true will print useful information to the console while you're setting up Sentry.",
       '  debug: false,',
       '});',

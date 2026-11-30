@@ -1,10 +1,27 @@
+import { getDataCollectionSnippet } from '../utils/data-collection';
 import { getIssueStreamUrl } from '../utils/url';
 
 type SelectedSentryFeatures = {
   performance: boolean;
   replay: boolean;
-  logs: boolean;
 };
+
+const DATA_COLLECTION_HINT = `  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/nuxt/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },`;
+
+/**
+ * The active PII-reducing preset when the user opted in, the commented-out
+ * hint otherwise.
+ */
+function getDataCollectionBlock(reduceDataCollection: boolean): string {
+  return reduceDataCollection
+    ? getDataCollectionSnippet('  ')
+    : DATA_COLLECTION_HINT;
+}
 
 export function getDefaultNuxtConfig(): string {
   return `// https://nuxt.com/docs/api/configuration/nuxt-config
@@ -15,30 +32,23 @@ export default defineNuxtConfig({
 `;
 }
 
-export function getNuxtModuleFallbackTemplate(
-  options: {
-    org: string;
-    project: string;
-    url: string;
-    selfHosted: boolean;
-  },
-  shouldTopLevelImport: boolean,
-): string {
+export function getNuxtModuleFallbackTemplate(options: {
+  org: string;
+  project: string;
+  url: string;
+  selfHosted: boolean;
+}): string {
   return `  modules: ["@sentry/nuxt/module"],
   sentry: {
     org: "${options.org}",
     project: "${options.project}",${
-    options.selfHosted ? `\n    url: "${options.url}",` : ''
+    options.selfHosted ? `\n    sentryUrl: "${options.url}",` : ''
   }
     sourcemaps: { 
       // This will delete all .map files in the build output after uploading them to Sentry. Modify as needed.
       // For more information, see: https://docs.sentry.io/platforms/javascript/guides/nuxt/sourcemaps/
       filesToDeleteAfterUpload: ['.*/**/*.map'] 
-    },${
-      shouldTopLevelImport
-        ? `\n    autoInjectServerSentry: "top-level-import",`
-        : ''
-    }
+    },
   },
   sourcemap: { client: "hidden" },`;
 }
@@ -47,12 +57,21 @@ export function getSentryConfigContents(
   dsn: string,
   config: 'client' | 'server',
   selectedFeatures: SelectedSentryFeatures,
+  reduceDataCollection: boolean,
 ): string {
   if (config === 'client') {
-    return getSentryClientConfigContents(dsn, selectedFeatures);
+    return getSentryClientConfigContents(
+      dsn,
+      selectedFeatures,
+      reduceDataCollection,
+    );
   }
 
-  return getSentryServerConfigContents(dsn, selectedFeatures);
+  return getSentryServerConfigContents(
+    dsn,
+    selectedFeatures,
+    reduceDataCollection,
+  );
 }
 
 const featuresConfigMap: Record<keyof SelectedSentryFeatures, string> = {
@@ -73,17 +92,14 @@ const featuresConfigMap: Record<keyof SelectedSentryFeatures, string> = {
     "  // If you don't want to use Session Replay, just remove the line below:",
     '  integrations: [Sentry.replayIntegration()],',
   ].join('\n'),
-  logs: ['  // Enable logs to be sent to Sentry', '  enableLogs: true,'].join(
-    '\n',
-  ),
 };
 
 const featuresMap: Record<
   'client' | 'server',
   Array<keyof SelectedSentryFeatures>
 > = {
-  client: ['performance', 'replay', 'logs'],
-  server: ['performance', 'logs'],
+  client: ['performance', 'replay'],
+  server: ['performance'],
 };
 
 export function getConfigBody(
@@ -109,6 +125,7 @@ export function getConfigBody(
 function getSentryClientConfigContents(
   dsn: string,
   selectedFeatures: SelectedSentryFeatures,
+  reduceDataCollection: boolean,
 ): string {
   return `import * as Sentry from "@sentry/nuxt";
 
@@ -117,9 +134,7 @@ Sentry.init({
   // dsn: useRuntimeConfig().public.sentry.dsn,
   ${getConfigBody(dsn, 'client', selectedFeatures)}
 
-  // Enable sending of user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nuxt/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
 
   // Setting this option to true will print useful information to the console while you're setting up Sentry.
   debug: false,
@@ -130,15 +145,14 @@ Sentry.init({
 function getSentryServerConfigContents(
   dsn: string,
   selectedFeatures: SelectedSentryFeatures,
+  reduceDataCollection: boolean,
 ): string {
   return `import * as Sentry from "@sentry/nuxt";
- 
+
 Sentry.init({
   ${getConfigBody(dsn, 'server', selectedFeatures)}
 
-  // Enable sending of user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nuxt/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
 
   // Setting this option to true will print useful information to the console while you're setting up Sentry.
   debug: false,

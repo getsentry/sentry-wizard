@@ -13,6 +13,8 @@ vi.mock('@clack/prompts', async () => ({
 
 describe('configureSentryCLI', () => {
   const authToken = 'test';
+  const orgSlug = 'test-org';
+  const projectSlug = 'test-project';
   let projectDir: string;
   let rcPath: string;
   let gitignorePath: string;
@@ -39,11 +41,13 @@ describe('configureSentryCLI', () => {
       expect(fs.existsSync(rcPath)).toBe(false);
 
       // -- Act --
-      configureSentryCLI({ projectDir, authToken });
+      configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
 
       // -- Assert --
       expect(fs.existsSync(rcPath)).toBe(true);
-      expect(fs.readFileSync(rcPath, 'utf8')).toContain(`token=test`);
+      expect(fs.readFileSync(rcPath, 'utf8')).toBe(
+        '[defaults]\norg=test-org\nproject=test-project\n\n[auth]\ntoken=test\n',
+      );
     });
   });
 
@@ -54,7 +58,7 @@ describe('configureSentryCLI', () => {
       fs.writeFileSync(rcPath, `token=old`);
 
       // -- Act --
-      configureSentryCLI({ projectDir, authToken });
+      configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
 
       // -- Assert --
       expect(fs.readFileSync(rcPath, 'utf8')).toContain(`token=${authToken}`);
@@ -68,7 +72,7 @@ describe('configureSentryCLI', () => {
       expect(fs.existsSync(gitignorePath)).toBe(false);
 
       // -- Act --
-      configureSentryCLI({ projectDir, authToken });
+      configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
 
       // -- Assert --
       expect(fs.existsSync(gitignorePath)).toBe(true);
@@ -93,11 +97,44 @@ xcuserdata/
         );
 
         // -- Act --
-        configureSentryCLI({ projectDir, authToken });
+        configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
 
         // -- Assert --
         expect(fs.readFileSync(gitignorePath, 'utf8')).toContain(
           '.sentryclirc',
+        );
+      });
+    });
+
+    describe("contains '/.sentryclirc'", () => {
+      it('should not append the .sentryclirc file to the .gitignore file', () => {
+        // -- Arrange --
+        fs.writeFileSync(gitignorePath, 'xcuserdata/\n/.sentryclirc\n');
+
+        // -- Act --
+        configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
+
+        // -- Assert --
+        expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(
+          'xcuserdata/\n/.sentryclirc\n',
+        );
+      });
+    });
+
+    describe("only mentions '.sentryclirc' in a comment or another pattern", () => {
+      it('should append the .sentryclirc file to the .gitignore file', () => {
+        // -- Arrange --
+        fs.writeFileSync(
+          gitignorePath,
+          '# .sentryclirc\n.sentryclirc.example\n',
+        );
+
+        // -- Act --
+        configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
+
+        // -- Assert --
+        expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(
+          '# .sentryclirc\n.sentryclirc.example\n\n.sentryclirc\n',
         );
       });
     });
@@ -115,7 +152,7 @@ xcuserdata/
         );
 
         // -- Act --
-        configureSentryCLI({ projectDir, authToken });
+        configureSentryCLI({ projectDir, authToken, orgSlug, projectSlug });
 
         // -- Assert --
         expect(fs.readFileSync(gitignorePath, 'utf8')).toBe(

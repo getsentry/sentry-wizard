@@ -16,9 +16,14 @@ import {
   getPackageDotJson,
   getPackageManager,
   installPackage,
+  printSdkV11MigrationGuideIfOutdated,
   printWelcome,
   runPrettierIfInstalled,
 } from '../utils/clack';
+import {
+  askShouldReduceDataCollection,
+  sdkSupportsDataCollection,
+} from '../utils/data-collection';
 import { getPackageVersion, hasPackageInstalled } from '../utils/package-json';
 import type { WizardOptions } from '../utils/types';
 import { offerProjectScopedMcpConfig } from '../utils/clack/mcp-config';
@@ -30,13 +35,12 @@ import {
 import {
   addNuxtOverrides,
   addSDKModule,
-  askDeploymentPlatform,
-  confirmReadImportDocs,
   createConfigFiles,
   getNuxtConfig,
 } from './sdk-setup';
 import { isNuxtV4 } from './utils';
 import { abortIfSpotlightNotSupported } from '../utils/abort-if-sportlight-not-supported';
+import { warnIfNodeVersionUnsupportedBySdkV11 } from '../utils/node-version';
 
 export function runNuxtWizard(options: WizardOptions) {
   return withTelemetry(
@@ -59,6 +63,8 @@ export async function runNuxtWizardWithTelemetry(
     promoCode,
     telemetryEnabled,
   });
+
+  warnIfNodeVersionUnsupportedBySdkV11();
 
   await confirmContinueIfNoOrDirtyGitRepo({
     ignoreGitChanges: options.ignoreGitChanges,
@@ -111,17 +117,32 @@ export async function runNuxtWizardWithTelemetry(
 
   const packageManager = await getPackageManager();
 
-  await addNuxtOverrides(packageJson, packageManager, minVer, forceInstall);
+  await addNuxtOverrides(packageManager, minVer);
 
   const sdkAlreadyInstalled = hasPackageInstalled('@sentry/nuxt', packageJson);
   Sentry.setTag('sdk-already-installed', sdkAlreadyInstalled);
 
+  printSdkV11MigrationGuideIfOutdated('@sentry/nuxt', packageJson);
+
   await installPackage({
-    packageName: '@sentry/nuxt@^10',
+    packageName: '@sentry/nuxt@^11',
     alreadyInstalled: sdkAlreadyInstalled,
     packageManager,
     forceInstall,
   });
+
+  // The install may have been skipped (user declined the update prompt), so
+  // re-read package.json to learn which SDK major is actually installed.
+  const installedSdkVersion = getPackageVersion(
+    '@sentry/nuxt',
+    await getPackageDotJson(),
+  );
+
+  // From v11 on, the SDK collects rich context by default, so offer to
+  // reduce collection of data that can identify users.
+  const reduceDataCollection =
+    sdkSupportsDataCollection(installedSdkVersion, '^10') &&
+    (await askShouldReduceDataCollection());
 
   await addDotEnvSentryBuildPluginFile(authToken);
 
@@ -135,12 +156,12 @@ export async function runNuxtWizardWithTelemetry(
     selfHosted,
   };
 
-  const deploymentPlatform = await askDeploymentPlatform();
-  Sentry.setTag('deployment-platform', deploymentPlatform);
-
   await traceStep('configure-sdk', async () => {
-    await addSDKModule(nuxtConfig, projectData, deploymentPlatform);
-    await createConfigFiles(selectedProject.keys[0].dsn.public);
+    await addSDKModule(nuxtConfig, projectData);
+    await createConfigFiles(
+      selectedProject.keys[0].dsn.public,
+      reduceDataCollection,
+    );
   });
 
   let shouldCreateExamplePage = false;
@@ -169,8 +190,6 @@ export async function runNuxtWizardWithTelemetry(
   }
 
   await runPrettierIfInstalled({ cwd: undefined });
-
-  await confirmReadImportDocs(deploymentPlatform);
 
   // Offer optional project-scoped MCP config for Sentry with org and project scope
   await offerProjectScopedMcpConfig(

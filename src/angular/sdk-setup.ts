@@ -22,8 +22,8 @@ export async function initializeSentryOnApplicationEntry(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): Promise<void> {
   const appEntryFilename = 'main.ts';
   const appEntryPath = path.join(process.cwd(), 'src', appEntryFilename);
@@ -43,6 +43,7 @@ Skipping adding Sentry functionality to ${chalk.cyan(appEntryFilename)}.`,
     originalAppEntry,
     dsn,
     selectedFeatures,
+    reduceDataCollection,
   );
 
   try {

@@ -31,13 +31,13 @@ describe('ReactNative', () => {
       .expectOutput('Installed @sentry/react-native', {
         timeout: 240_000,
       })
+      .whenAsked('Do you want to enable Logs')
+      .respondWith(KEYS.ENTER)
       .whenAsked('Do you want to enable Session Replay')
       .respondWith(KEYS.ENTER)
       .whenAsked(
-        'Do you want to enable the Feedback Widget to collect feedback from your users?',
+        'Do you want to enable the User Feedback Widget to collect feedback from your users?',
       )
-      .respondWith(KEYS.ENTER)
-      .whenAsked('Do you want to enable Logs')
       .respondWith(KEYS.ENTER);
 
     // Only prompt to run `pod install` if running on macOS.
@@ -144,6 +144,10 @@ defaults.project=${TEST_ARGS.PROJECT_SLUG}
 
 defaults.url=https://sentry.io/`,
     );
+  });
+
+  test('ios/Podfile is updated with use_modular_headers!', () => {
+    checkFileContents(`${projectDir}/ios/Podfile`, `use_modular_headers!`);
   });
 
   test('build.gradle is updated correctly', () => {

@@ -2,15 +2,18 @@ import {
   abort,
   askForToolConfigPath,
   askForWizardLogin,
+  confirmContinueIfNoOrDirtyGitRepo,
   createNewConfigFile,
   getPackageManager,
   installPackage,
+  printSdkV11MigrationGuideIfOutdated,
 } from '../../../src/utils/clack/';
 
 import * as fs from 'node:fs';
 import * as ChildProcess from 'node:child_process';
 import type { PackageManager } from '../../../src/utils/package-manager';
 import * as PackageManagerUtils from '../../../src/utils/package-manager';
+import * as GitUtils from '../../../src/utils/git';
 
 import {
   NPM,
@@ -34,12 +37,18 @@ import {
   beforeEach,
   Mocked,
   Mock,
+  type MockInstance,
   afterEach,
 } from 'vitest';
 
 vi.mock('node:child_process', async () => ({
   __esModule: true,
   ...(await vi.importActual<typeof ChildProcess>('node:child_process')),
+}));
+
+vi.mock('node:fs', async () => ({
+  __esModule: true,
+  ...(await vi.importActual<typeof fs>('node:fs')),
 }));
 
 vi.mock('@clack/prompts', () => ({
@@ -64,6 +73,11 @@ const clackMock = clack as Mocked<typeof clack>;
 
 vi.mock('axios');
 const mockedAxios = axios as Mocked<typeof axios>;
+
+vi.mock('../../../src/utils/git', () => ({
+  isInGitRepo: vi.fn(),
+  getUncommittedOrUntrackedFilePaths: vi.fn(),
+}));
 
 vi.mock('opn', () => ({
   default: vi.fn(() => Promise.resolve({ on: vi.fn() })),
@@ -218,6 +232,8 @@ describe('installPackage', () => {
       }
     }),
     // @ts-expect-error - this is fine
+    stdout: { on: vi.fn() },
+    // @ts-expect-error - this is fine
     stderr: { on: vi.fn() },
   }));
 
@@ -246,7 +262,7 @@ describe('installPackage', () => {
     expect(spawnSpy).toHaveBeenCalledWith(
       'npm',
       ['install', '@some/package', '--force'],
-      { shell: true, stdio: ['pipe', 'ignore', 'pipe'] },
+      { shell: true, stdio: ['pipe', 'pipe', 'pipe'] },
     );
   });
 
@@ -277,7 +293,7 @@ describe('installPackage', () => {
       expect(spawnSpy).toHaveBeenCalledWith(
         'npm',
         ['install', '@sentry/sveltekit'],
-        { shell: true, stdio: ['pipe', 'ignore', 'pipe'] },
+        { shell: true, stdio: ['pipe', 'pipe', 'pipe'] },
       );
     },
   );
@@ -308,8 +324,168 @@ describe('installPackage', () => {
       'npm',
 
       ['install', '@some/package', '--ignore-workspace-root-check', '--force'],
-      { shell: true, stdio: ['pipe', 'ignore', 'pipe'] },
+      { shell: true, stdio: ['pipe', 'pipe', 'pipe'] },
     );
+  });
+
+  it('irgnores stdout when installing with Yarn', async () => {
+    await installPackage({
+      alreadyInstalled: false,
+      packageName: '@sentry/nextjs',
+      askBeforeUpdating: false,
+      packageManager: YARN_V2,
+    });
+
+    expect(spawnSpy).toHaveBeenCalledWith('yarn', ['add', '@sentry/nextjs'], {
+      shell: true,
+      stdio: ['pipe', 'ignore', 'pipe'],
+    });
+  });
+
+  it('shows pnpm 11 build approval guidance before installation', async () => {
+    await installPackage({
+      alreadyInstalled: false,
+      packageName: '@sentry/nextjs',
+      askBeforeUpdating: false,
+      packageManager: PNPM,
+    });
+
+    expect(clack.log.info).toHaveBeenCalledWith(
+      expect.stringContaining('pnpm approve-builds'),
+    );
+  });
+
+  it('writes package manager stdout to the error log file', async () => {
+    const output = 'ERR_PNPM_IGNORED_BUILDS Ignored build scripts: sharp';
+    const writeFileSpy = vi
+      .spyOn(fs, 'writeFileSync')
+      .mockImplementation(vi.fn());
+    const dateSpy = vi.spyOn(Date, 'now').mockReturnValue(123);
+    const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue('/project');
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit');
+    }) as typeof process.exit);
+    spawnSpy.mockImplementationOnce(() => ({
+      stdout: {
+        on: vi.fn(
+          (
+            _event: string,
+            callback: ((data: string) => void) | (() => void),
+          ) => {
+            (callback as (data: string) => void)(output);
+          },
+        ),
+      } as unknown as ChildProcess.ChildProcess['stdout'],
+      // @ts-expect-error - not passing the full ChildProcess object
+      stderr: { on: vi.fn() },
+      // @ts-expect-error - not passing the full ChildProcess object
+      on: vi.fn(
+        (event: 'error' | 'close', callback: (code: number) => void) => {
+          if (event === 'close') {
+            callback(1);
+          }
+        },
+      ),
+    }));
+
+    await expect(
+      installPackage({
+        alreadyInstalled: false,
+        packageName: '@sentry/nextjs@^10',
+        askBeforeUpdating: false,
+        packageManager: PNPM,
+      }),
+    ).rejects.toThrow('exit');
+
+    expect(writeFileSpy).toHaveBeenCalledWith(
+      '/project/sentry-wizard-installation-error-123.log',
+      output,
+      { encoding: 'utf8' },
+    );
+    expect(clack.log.error).toHaveBeenCalledWith(
+      expect.not.stringContaining(output),
+    );
+    expect(clack.log.error).toHaveBeenCalledWith(
+      expect.stringContaining('sentry-wizard-installation-error-*.log'),
+    );
+    expect(exitSpy).toHaveBeenCalledWith(1);
+
+    writeFileSpy.mockRestore();
+    dateSpy.mockRestore();
+    cwdSpy.mockRestore();
+    exitSpy.mockRestore();
+  });
+});
+
+describe('printSdkV11MigrationGuideIfOutdated', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(['^10.0.0', '10.5.2', '~9.1.0', '>=8.0.0 <11.0.0'])(
+    'warns and links the migration guide for the installed range %s',
+    (version) => {
+      printSdkV11MigrationGuideIfOutdated('@sentry/nextjs', {
+        dependencies: { '@sentry/nextjs': version },
+      });
+
+      expect(clackMock.log.warn).toHaveBeenCalledTimes(1);
+      expect(clackMock.log.warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'https://docs.sentry.io/platforms/javascript/guides/nextjs/migration/v10-to-v11/',
+        ),
+      );
+    },
+  );
+
+  it.each([
+    ['@sentry/angular', 'angular'],
+    ['@sentry/cloudflare', 'cloudflare'],
+    ['@sentry/nextjs', 'nextjs'],
+    ['@sentry/nuxt', 'nuxt'],
+    ['@sentry/react-router', 'react-router'],
+    ['@sentry/remix', 'remix'],
+    ['@sentry/sveltekit', 'sveltekit'],
+  ])('links the %s migration guide', (packageName, guide) => {
+    printSdkV11MigrationGuideIfOutdated(packageName, {
+      dependencies: { [packageName]: '^10.2.0' },
+    });
+
+    expect(clackMock.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `https://docs.sentry.io/platforms/javascript/guides/${guide}/migration/v10-to-v11/`,
+      ),
+    );
+  });
+
+  it('falls back to the generic migration guide for other SDKs', () => {
+    printSdkV11MigrationGuideIfOutdated('@sentry/browser', {
+      dependencies: { '@sentry/browser': '^10.0.0' },
+    });
+
+    expect(clackMock.log.warn).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'https://docs.sentry.io/platforms/javascript/migration/v10-to-v11/',
+      ),
+    );
+  });
+
+  it.each([
+    ['the SDK is not installed', {}],
+    [
+      'the SDK is already on v11',
+      { dependencies: { '@sentry/nextjs': '^11.0.0' } },
+    ],
+    [
+      'the installed range is not a valid semver range',
+      {
+        dependencies: { '@sentry/nextjs': 'workspace:*' },
+      },
+    ],
+  ])('stays silent when %s', (_case, packageJson) => {
+    printSdkV11MigrationGuideIfOutdated('@sentry/nextjs', packageJson);
+
+    expect(clackMock.log.warn).not.toHaveBeenCalled();
   });
 });
 
@@ -499,6 +675,146 @@ describe('getPackageManager', () => {
 
       expect(packageManager1).toBe(PNPM);
       expect(packageManager2).toBe(PNPM);
+    });
+  });
+});
+
+describe('confirmContinueIfNoOrDirtyGitRepo', () => {
+  // process.exit is mocked to throw so that abort() halts execution the same
+  // way it would terminate the process in production, instead of falling
+  // through to the interactive prompt.
+  let exitSpy: MockInstance<typeof process.exit>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Drain any leftover `mockReturnValueOnce` values queued by earlier
+    // suites; `clearAllMocks` clears call history but not the once-queue.
+    clackMock.confirm.mockReset();
+    exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
+      throw new Error('exit');
+    }) as typeof process.exit);
+  });
+
+  afterEach(() => {
+    exitSpy.mockRestore();
+  });
+
+  describe('non-interactive mode', () => {
+    it('aborts without prompting when the project is not a git repository', async () => {
+      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+
+      await expect(
+        confirmContinueIfNoOrDirtyGitRepo({
+          ignoreGitChanges: undefined,
+          cwd: undefined,
+          nonInteractive: true,
+        }),
+      ).rejects.toThrow('exit');
+
+      expect(clack.log.error).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'not inside a git repository in non-interactive mode',
+        ),
+      );
+      expect(Sentry.setTag).toHaveBeenCalledWith('continue-without-git', false);
+      expect(clack.confirm).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalled();
+    });
+
+    it('aborts without prompting when the repository has uncommitted or untracked files', async () => {
+      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
+        'src/index.ts',
+      ]);
+
+      await expect(
+        confirmContinueIfNoOrDirtyGitRepo({
+          ignoreGitChanges: false,
+          cwd: undefined,
+          nonInteractive: true,
+        }),
+      ).rejects.toThrow('exit');
+
+      expect(clack.log.warn).toHaveBeenCalledWith(
+        expect.stringContaining('uncommitted or untracked files'),
+      );
+      expect(clack.log.error).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'uncommitted or untracked files in non-interactive mode',
+        ),
+      );
+      expect(Sentry.setTag).toHaveBeenCalledWith(
+        'continue-with-dirty-repo',
+        false,
+      );
+      expect(clack.confirm).not.toHaveBeenCalled();
+      expect(exitSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('interactive mode (default)', () => {
+    it('prompts to continue when the project is not a git repository', async () => {
+      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+      mockUserResponse(clack.confirm as Mock, true);
+
+      await confirmContinueIfNoOrDirtyGitRepo({
+        ignoreGitChanges: undefined,
+        cwd: undefined,
+      });
+
+      expect(clack.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+          message: expect.stringContaining('not inside a git repository'),
+        }),
+      );
+      expect(clack.log.error).not.toHaveBeenCalled();
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(Sentry.setTag).toHaveBeenCalledWith('continue-without-git', true);
+    });
+
+    it('prompts to continue when the repository has uncommitted or untracked files', async () => {
+      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
+        'src/index.ts',
+      ]);
+      mockUserResponse(clack.confirm as Mock, true);
+
+      await confirmContinueIfNoOrDirtyGitRepo({
+        ignoreGitChanges: false,
+        cwd: undefined,
+        nonInteractive: false,
+      });
+
+      expect(clack.log.warn).toHaveBeenCalledWith(
+        expect.stringContaining('uncommitted or untracked files'),
+      );
+      expect(clack.confirm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+          message: expect.stringContaining('continue anyway'),
+        }),
+      );
+      expect(clack.log.error).not.toHaveBeenCalled();
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(Sentry.setTag).toHaveBeenCalledWith(
+        'continue-with-dirty-repo',
+        true,
+      );
+    });
+
+    it('does not prompt or abort for a clean git repository', async () => {
+      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([]);
+
+      await confirmContinueIfNoOrDirtyGitRepo({
+        ignoreGitChanges: undefined,
+        cwd: undefined,
+      });
+
+      expect(clack.confirm).not.toHaveBeenCalled();
+      expect(clack.log.warn).not.toHaveBeenCalled();
+      expect(exitSpy).not.toHaveBeenCalled();
     });
   });
 });

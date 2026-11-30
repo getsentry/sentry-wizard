@@ -181,20 +181,20 @@ describe('React Router SDK Setup', () => {
   });
 
   describe('supportsInstrumentationAPI', () => {
-    it('should return true for React Router v7.9.5 or higher', () => {
+    it('should return true for React Router v7.15.0 or higher', () => {
       expect(
         supportsInstrumentationAPI({
-          dependencies: { '@react-router/dev': '7.9.5' },
+          dependencies: { '@react-router/dev': '7.15.0' },
         }),
       ).toBe(true);
       expect(
         supportsInstrumentationAPI({
-          dependencies: { '@react-router/dev': '^7.9.5' },
+          dependencies: { '@react-router/dev': '^7.15.0' },
         }),
       ).toBe(true);
       expect(
         supportsInstrumentationAPI({
-          dependencies: { '@react-router/dev': '7.10.0' },
+          dependencies: { '@react-router/dev': '7.16.0' },
         }),
       ).toBe(true);
       expect(
@@ -204,15 +204,15 @@ describe('React Router SDK Setup', () => {
       ).toBe(true);
       expect(
         supportsInstrumentationAPI({
-          devDependencies: { '@react-router/dev': '7.9.5' },
+          devDependencies: { '@react-router/dev': '7.15.0' },
         }),
       ).toBe(true);
     });
 
-    it('should return false for React Router versions below v7.9.5', () => {
+    it('should return false for React Router versions below v7.15.0', () => {
       expect(
         supportsInstrumentationAPI({
-          dependencies: { '@react-router/dev': '7.9.4' },
+          dependencies: { '@react-router/dev': '7.14.0' },
         }),
       ).toBe(false);
       expect(
@@ -222,7 +222,7 @@ describe('React Router SDK Setup', () => {
       ).toBe(false);
       expect(
         supportsInstrumentationAPI({
-          dependencies: { '@react-router/dev': '7.9.0' },
+          dependencies: { '@react-router/dev': '7.9.5' },
         }),
       ).toBe(false);
     });
@@ -239,12 +239,12 @@ describe('React Router SDK Setup', () => {
     it('should handle semver range specifiers correctly', () => {
       expect(
         supportsInstrumentationAPI({
-          dependencies: { '@react-router/dev': '~7.9.5' },
+          dependencies: { '@react-router/dev': '~7.15.0' },
         }),
       ).toBe(true);
       expect(
         supportsInstrumentationAPI({
-          dependencies: { '@react-router/dev': '>=7.9.5' },
+          dependencies: { '@react-router/dev': '>=7.15.0' },
         }),
       ).toBe(true);
     });
@@ -312,36 +312,32 @@ describe('React Router SDK Setup', () => {
       const dsn = 'https://sentry.io/123';
       const enableTracing = true;
       const enableProfiling = false;
-      const enableLogs = true;
 
       const result = getSentryInstrumentationServerContent(
         dsn,
         enableTracing,
         enableProfiling,
-        enableLogs,
+        false,
       );
 
       expect(result).toContain('dsn: "https://sentry.io/123"');
       expect(result).toContain('tracesSampleRate: 1');
-      expect(result).toContain('enableLogs: true');
     });
 
     it('should generate server instrumentation file when performance is disabled', () => {
       const dsn = 'https://sentry.io/123';
       const enableTracing = false;
       const enableProfiling = false;
-      const enableLogs = false;
 
       const result = getSentryInstrumentationServerContent(
         dsn,
         enableTracing,
         enableProfiling,
-        enableLogs,
+        false,
       );
 
       expect(result).toContain('dsn: "https://sentry.io/123"');
       expect(result).toContain('tracesSampleRate: 0');
-      expect(result).not.toContain('enableLogs: true');
     });
   });
 });
@@ -388,12 +384,15 @@ describe('server instrumentation helpers', () => {
   it('createServerInstrumentationFile writes instrumentation file and returns path', () => {
     writeFileSyncMock.mockImplementation(() => undefined);
 
-    const path = createServerInstrumentationFile('https://sentry.io/123', {
-      performance: true,
-      replay: false,
-      logs: true,
-      profiling: false,
-    });
+    const path = createServerInstrumentationFile(
+      'https://sentry.io/123',
+      {
+        performance: true,
+        replay: false,
+        profiling: false,
+      },
+      false,
+    );
 
     expect(path).toContain('instrument.server.mjs');
     expect(writeFileSyncMock).toHaveBeenCalled();

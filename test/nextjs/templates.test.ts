@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getNextjsConfigCjsAppendix,
+  getNextjsConfigCjsTemplate,
+  getNextjsConfigEsmCopyPasteSnippet,
+  getNextjsConfigMjsTemplate,
   getRootLayout,
   getSentryServersideConfigContents,
   getInstrumentationClientFileContents,
@@ -14,11 +18,14 @@ import {
 describe('Next.js code templates', () => {
   describe('getInstrumentationClientFileContents', () => {
     it('generates client-side Sentry config with all features enabled', () => {
-      const template = getInstrumentationClientFileContents('my-dsn', {
-        performance: true,
-        replay: true,
-        logs: true,
-      });
+      const template = getInstrumentationClientFileContents(
+        'my-dsn',
+        {
+          performance: true,
+          replay: true,
+        },
+        false,
+      );
 
       expect(template).toMatchInlineSnapshot(`
         "// This file configures the initialization of Sentry on the client.
@@ -35,8 +42,6 @@ describe('Next.js code templates', () => {
 
           // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
           tracesSampleRate: 1,
-          // Enable logs to be sent to Sentry
-          enableLogs: true,
 
           // Define how likely Replay events are sampled.
           // This sets the sample rate to be 10%. You may want this to be 100% while
@@ -46,9 +51,12 @@ describe('Next.js code templates', () => {
           // Define how likely Replay events are sampled when an error occurs.
           replaysOnErrorSampleRate: 1.0,
 
-          // Enable sending user PII (Personally Identifiable Information)
-          // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-          sendDefaultPii: true,
+          dataCollection: {
+            // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+            // userInfo: false,
+            // httpBodies: [],
+          },
         });
 
         export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
@@ -57,11 +65,14 @@ describe('Next.js code templates', () => {
     });
 
     it('generates client-side Sentry config with performance monitoring disabled', () => {
-      const template = getInstrumentationClientFileContents('my-dsn', {
-        performance: false,
-        replay: true,
-        logs: true,
-      });
+      const template = getInstrumentationClientFileContents(
+        'my-dsn',
+        {
+          performance: false,
+          replay: true,
+        },
+        false,
+      );
 
       expect(template).toMatchInlineSnapshot(`
         "// This file configures the initialization of Sentry on the client.
@@ -75,8 +86,6 @@ describe('Next.js code templates', () => {
 
           // Add optional integrations for additional features
           integrations: [Sentry.replayIntegration()],
-          // Enable logs to be sent to Sentry
-          enableLogs: true,
 
           // Define how likely Replay events are sampled.
           // This sets the sample rate to be 10%. You may want this to be 100% while
@@ -86,9 +95,12 @@ describe('Next.js code templates', () => {
           // Define how likely Replay events are sampled when an error occurs.
           replaysOnErrorSampleRate: 1.0,
 
-          // Enable sending user PII (Personally Identifiable Information)
-          // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-          sendDefaultPii: true,
+          dataCollection: {
+            // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+            // userInfo: false,
+            // httpBodies: [],
+          },
         });
 
         export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
@@ -97,11 +109,14 @@ describe('Next.js code templates', () => {
     });
 
     it('generates client-side Sentry config with session replay disabled', () => {
-      const template = getInstrumentationClientFileContents('my-dsn', {
-        performance: true,
-        replay: false,
-        logs: true,
-      });
+      const template = getInstrumentationClientFileContents(
+        'my-dsn',
+        {
+          performance: true,
+          replay: false,
+        },
+        false,
+      );
 
       expect(template).toMatchInlineSnapshot(`
         "// This file configures the initialization of Sentry on the client.
@@ -115,67 +130,47 @@ describe('Next.js code templates', () => {
 
           // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
           tracesSampleRate: 1,
-          // Enable logs to be sent to Sentry
-          enableLogs: true,
 
-          // Enable sending user PII (Personally Identifiable Information)
-          // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-          sendDefaultPii: true,
+          dataCollection: {
+            // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+            // userInfo: false,
+            // httpBodies: [],
+          },
         });
 
         export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
         "
       `);
     });
+    it('writes the active dataCollection preset when reduceDataCollection is true', () => {
+      const template = getInstrumentationClientFileContents(
+        'my-dsn',
+        {
+          performance: true,
+          replay: true,
+        },
+        true,
+      );
 
-    it('generates client-side Sentry config with logs disabled', () => {
-      const template = getInstrumentationClientFileContents('my-dsn', {
-        performance: true,
-        replay: true,
-        logs: false,
-      });
-
-      expect(template).toMatchInlineSnapshot(`
-        "// This file configures the initialization of Sentry on the client.
-        // The added config here will be used whenever a users loads a page in their browser.
-        // https://docs.sentry.io/platforms/javascript/guides/nextjs/
-
-        import * as Sentry from "@sentry/nextjs";
-
-        Sentry.init({
-          dsn: "my-dsn",
-
-          // Add optional integrations for additional features
-          integrations: [Sentry.replayIntegration()],
-
-          // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-          tracesSampleRate: 1,
-
-          // Define how likely Replay events are sampled.
-          // This sets the sample rate to be 10%. You may want this to be 100% while
-          // in development and sample at a lower rate in production
-          replaysSessionSampleRate: 0.1,
-
-          // Define how likely Replay events are sampled when an error occurs.
-          replaysOnErrorSampleRate: 1.0,
-
-          // Enable sending user PII (Personally Identifiable Information)
-          // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-          sendDefaultPii: true,
-        });
-
-        export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
-        "
-      `);
+      expect(template).toContain('userInfo: false,');
+      expect(template).toContain(
+        'httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },',
+      );
+      expect(template).not.toContain('// userInfo: false,');
+      expect(template).not.toContain(
+        'To disable sending user data and HTTP bodies',
+      );
     });
+
     it('uses empty DSN in spotlight mode', () => {
       const template = getInstrumentationClientFileContents(
         '',
         {
           performance: true,
           replay: false,
-          logs: false,
         },
+        false,
         true, // spotlight
       );
 
@@ -188,11 +183,15 @@ describe('Next.js code templates', () => {
   describe('getSentryServersideConfigContents', () => {
     describe('server-side', () => {
       it('generates server-side Sentry config with all features enabled', () => {
-        const template = getSentryServersideConfigContents('my-dsn', 'server', {
-          performance: true,
-          replay: true,
-          logs: true,
-        });
+        const template = getSentryServersideConfigContents(
+          'my-dsn',
+          'server',
+          {
+            performance: true,
+            replay: true,
+          },
+          false,
+        );
 
         expect(template).toMatchInlineSnapshot(`
           "// This file configures the initialization of Sentry on the server.
@@ -207,23 +206,27 @@ describe('Next.js code templates', () => {
             // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
             tracesSampleRate: 1,
 
-            // Enable logs to be sent to Sentry
-            enableLogs: true,
-
-            // Enable sending user PII (Personally Identifiable Information)
-            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-            sendDefaultPii: true,
+            dataCollection: {
+              // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+              // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+              // userInfo: false,
+              // httpBodies: [],
+            },
           });
           "
         `);
       });
 
       it('generates server-side Sentry config with performance monitoring disabled', () => {
-        const template = getSentryServersideConfigContents('my-dsn', 'server', {
-          performance: false,
-          replay: true,
-          logs: true,
-        });
+        const template = getSentryServersideConfigContents(
+          'my-dsn',
+          'server',
+          {
+            performance: false,
+            replay: true,
+          },
+          false,
+        );
 
         expect(template).toMatchInlineSnapshot(`
           "// This file configures the initialization of Sentry on the server.
@@ -235,23 +238,27 @@ describe('Next.js code templates', () => {
           Sentry.init({
             dsn: "my-dsn",
 
-            // Enable logs to be sent to Sentry
-            enableLogs: true,
-
-            // Enable sending user PII (Personally Identifiable Information)
-            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-            sendDefaultPii: true,
+            dataCollection: {
+              // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+              // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+              // userInfo: false,
+              // httpBodies: [],
+            },
           });
           "
         `);
       });
 
       it('generates server-side Sentry config with spotlight disabled', () => {
-        const template = getSentryServersideConfigContents('my-dsn', 'server', {
-          performance: true,
-          replay: true,
-          logs: true,
-        });
+        const template = getSentryServersideConfigContents(
+          'my-dsn',
+          'server',
+          {
+            performance: true,
+            replay: true,
+          },
+          false,
+        );
 
         expect(template).toMatchInlineSnapshot(`
           "// This file configures the initialization of Sentry on the server.
@@ -266,43 +273,36 @@ describe('Next.js code templates', () => {
             // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
             tracesSampleRate: 1,
 
-            // Enable logs to be sent to Sentry
-            enableLogs: true,
-
-            // Enable sending user PII (Personally Identifiable Information)
-            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-            sendDefaultPii: true,
+            dataCollection: {
+              // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+              // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+              // userInfo: false,
+              // httpBodies: [],
+            },
           });
           "
         `);
       });
 
-      it('generates server-side Sentry config with logs disabled', () => {
-        const template = getSentryServersideConfigContents('my-dsn', 'server', {
-          performance: true,
-          replay: true,
-          logs: false,
-        });
+      it('writes the active dataCollection preset when reduceDataCollection is true', () => {
+        const template = getSentryServersideConfigContents(
+          'my-dsn',
+          'server',
+          {
+            performance: true,
+            replay: true,
+          },
+          true,
+        );
 
-        expect(template).toMatchInlineSnapshot(`
-          "// This file configures the initialization of Sentry on the server.
-          // The config you add here will be used whenever the server handles a request.
-          // https://docs.sentry.io/platforms/javascript/guides/nextjs/
-
-          import * as Sentry from "@sentry/nextjs";
-
-          Sentry.init({
-            dsn: "my-dsn",
-
-            // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-            tracesSampleRate: 1,
-
-            // Enable sending user PII (Personally Identifiable Information)
-            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-            sendDefaultPii: true,
-          });
-          "
-        `);
+        expect(template).toContain('userInfo: false,');
+        expect(template).toContain(
+          'httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },',
+        );
+        expect(template).not.toContain('// userInfo: false,');
+        expect(template).not.toContain(
+          'To disable sending user data and HTTP bodies',
+        );
       });
 
       it('uses empty DSN in spotlight mode', () => {
@@ -312,8 +312,8 @@ describe('Next.js code templates', () => {
           {
             performance: true,
             replay: false,
-            logs: false,
           },
+          false,
           true, // spotlight
         );
 
@@ -325,11 +325,15 @@ describe('Next.js code templates', () => {
 
     describe('edge', () => {
       it('generates edge Sentry config with all features enabled', () => {
-        const template = getSentryServersideConfigContents('my-dsn', 'edge', {
-          performance: true,
-          replay: true,
-          logs: true,
-        });
+        const template = getSentryServersideConfigContents(
+          'my-dsn',
+          'edge',
+          {
+            performance: true,
+            replay: true,
+          },
+          false,
+        );
 
         expect(template).toMatchInlineSnapshot(`
           "// This file configures the initialization of Sentry for edge features (middleware, edge routes, and so on).
@@ -345,23 +349,27 @@ describe('Next.js code templates', () => {
             // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
             tracesSampleRate: 1,
 
-            // Enable logs to be sent to Sentry
-            enableLogs: true,
-
-            // Enable sending user PII (Personally Identifiable Information)
-            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-            sendDefaultPii: true,
+            dataCollection: {
+              // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+              // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+              // userInfo: false,
+              // httpBodies: [],
+            },
           });
           "
         `);
       });
 
       it('generates edge Sentry config with performance monitoring disabled', () => {
-        const template = getSentryServersideConfigContents('my-dsn', 'edge', {
-          performance: false,
-          replay: true,
-          logs: true,
-        });
+        const template = getSentryServersideConfigContents(
+          'my-dsn',
+          'edge',
+          {
+            performance: false,
+            replay: true,
+          },
+          false,
+        );
 
         expect(template).toMatchInlineSnapshot(`
           "// This file configures the initialization of Sentry for edge features (middleware, edge routes, and so on).
@@ -374,44 +382,36 @@ describe('Next.js code templates', () => {
           Sentry.init({
             dsn: "my-dsn",
 
-            // Enable logs to be sent to Sentry
-            enableLogs: true,
-
-            // Enable sending user PII (Personally Identifiable Information)
-            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-            sendDefaultPii: true,
+            dataCollection: {
+              // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+              // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+              // userInfo: false,
+              // httpBodies: [],
+            },
           });
           "
         `);
       });
 
-      it('generates edge Sentry config with logs disabled', () => {
-        const template = getSentryServersideConfigContents('my-dsn', 'edge', {
-          performance: true,
-          replay: true,
-          logs: false,
-        });
+      it('writes the active dataCollection preset when reduceDataCollection is true', () => {
+        const template = getSentryServersideConfigContents(
+          'my-dsn',
+          'edge',
+          {
+            performance: true,
+            replay: true,
+          },
+          true,
+        );
 
-        expect(template).toMatchInlineSnapshot(`
-          "// This file configures the initialization of Sentry for edge features (middleware, edge routes, and so on).
-          // The config you add here will be used whenever one of the edge features is loaded.
-          // Note that this config is unrelated to the Vercel Edge Runtime and is also required when running locally.
-          // https://docs.sentry.io/platforms/javascript/guides/nextjs/
-
-          import * as Sentry from "@sentry/nextjs";
-
-          Sentry.init({
-            dsn: "my-dsn",
-
-            // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-            tracesSampleRate: 1,
-
-            // Enable sending user PII (Personally Identifiable Information)
-            // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-            sendDefaultPii: true,
-          });
-          "
-        `);
+        expect(template).toContain('userInfo: false,');
+        expect(template).toContain(
+          'httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },',
+        );
+        expect(template).not.toContain('// userInfo: false,');
+        expect(template).not.toContain(
+          'To disable sending user data and HTTP bodies',
+        );
       });
     });
   });
@@ -429,7 +429,7 @@ describe('Next.js code templates', () => {
       expect(template).toMatchInlineSnapshot(`
         "{
           // For all available options, see:
-          // https://www.npmjs.com/package/@sentry/webpack-plugin#options
+          // https://docs.sentry.io/platforms/javascript/guides/nextjs/sourcemaps/uploading/bundler-plugin-options/
 
           org: "my-org",
           project: "my-project",
@@ -478,7 +478,7 @@ describe('Next.js code templates', () => {
       expect(template).toMatchInlineSnapshot(`
         "{
           // For all available options, see:
-          // https://www.npmjs.com/package/@sentry/webpack-plugin#options
+          // https://docs.sentry.io/platforms/javascript/guides/nextjs/sourcemaps/uploading/bundler-plugin-options/
 
           org: "my-org",
           project: "my-project",
@@ -528,7 +528,7 @@ describe('Next.js code templates', () => {
       expect(template).toMatchInlineSnapshot(`
         "{
           // For all available options, see:
-          // https://www.npmjs.com/package/@sentry/webpack-plugin#options
+          // https://docs.sentry.io/platforms/javascript/guides/nextjs/sourcemaps/uploading/bundler-plugin-options/
 
           org: "my-org",
           project: "my-project",
@@ -772,7 +772,7 @@ describe('Next.js code templates', () => {
       );
     });
 
-    it('generates example page with logger calls when logsEnabled is true', () => {
+    it('generates example page with logger calls', () => {
       const template = getSentryExamplePageContents({
         selfHosted: false,
         sentryUrl: 'https://sentry.io',
@@ -780,7 +780,6 @@ describe('Next.js code templates', () => {
         projectId: '123',
         useClient: true,
         isTypeScript: true,
-        logsEnabled: true,
       });
 
       expect(template).toContain(
@@ -789,20 +788,6 @@ describe('Next.js code templates', () => {
       expect(template).toContain(
         'Sentry.logger.info("User clicked the button, throwing a sample error")',
       );
-    });
-
-    it('generates example page without logger calls when logsEnabled is false', () => {
-      const template = getSentryExamplePageContents({
-        selfHosted: false,
-        sentryUrl: 'https://sentry.io',
-        orgSlug: 'my-org',
-        projectId: '123',
-        useClient: true,
-        isTypeScript: true,
-        logsEnabled: false,
-      });
-
-      expect(template).not.toContain('Sentry.logger.info');
     });
   });
 
@@ -827,10 +812,9 @@ describe('Next.js code templates', () => {
       expect(template).toContain('export default function handler(_req, res)');
     });
 
-    it('generates Pages Router API route with logger calls when logsEnabled is true', () => {
+    it('generates Pages Router API route with logger calls', () => {
       const template = getSentryExamplePagesDirApiRoute({
         isTypeScript: true,
-        logsEnabled: true,
       });
 
       expect(template).toContain('import * as Sentry from "@sentry/nextjs";');
@@ -838,24 +822,13 @@ describe('Next.js code templates', () => {
         'Sentry.logger.info("Sentry example API called")',
       );
     });
-
-    it('generates Pages Router API route without logger calls when logsEnabled is false', () => {
-      const template = getSentryExamplePagesDirApiRoute({
-        isTypeScript: true,
-        logsEnabled: false,
-      });
-
-      expect(template).not.toContain(
-        'import * as Sentry from "@sentry/nextjs"',
-      );
-      expect(template).not.toContain('Sentry.logger.info');
-    });
   });
 
   describe('getSentryExampleAppDirApiRoute', () => {
     it('generates App Router API route with TypeScript types', () => {
       const template = getSentryExampleAppDirApiRoute({
         isTypeScript: true,
+        dynamicStrategy: 'force-dynamic',
       });
 
       expect(template).toContain('constructor(message: string | undefined)');
@@ -867,6 +840,7 @@ describe('Next.js code templates', () => {
     it('generates App Router API route without TypeScript types', () => {
       const template = getSentryExampleAppDirApiRoute({
         isTypeScript: false,
+        dynamicStrategy: 'force-dynamic',
       });
 
       expect(template).toContain('constructor(message)');
@@ -875,10 +849,10 @@ describe('Next.js code templates', () => {
       expect(template).toContain('export const dynamic = "force-dynamic";');
     });
 
-    it('generates App Router API route with logger calls when logsEnabled is true', () => {
+    it('generates App Router API route with logger calls', () => {
       const template = getSentryExampleAppDirApiRoute({
         isTypeScript: true,
-        logsEnabled: true,
+        dynamicStrategy: 'force-dynamic',
       });
 
       expect(template).toContain('import * as Sentry from "@sentry/nextjs";');
@@ -887,13 +861,103 @@ describe('Next.js code templates', () => {
       );
     });
 
-    it('generates App Router API route without logger calls when logsEnabled is false', () => {
+    it('uses connection() instead of route segment config for the connection strategy', () => {
+      // Next.js 16 with `cacheComponents` rejects route segment config and
+      // prerenders route handlers unless they opt into request-time rendering.
       const template = getSentryExampleAppDirApiRoute({
         isTypeScript: true,
-        logsEnabled: false,
+        dynamicStrategy: 'connection',
       });
 
-      expect(template).not.toContain('Sentry.logger.info');
+      expect(template).not.toContain('force-dynamic');
+      expect(template).not.toContain('export const dynamic');
+      expect(template).toContain('import { connection } from "next/server";');
+      expect(template).toContain('export async function GET()');
+      expect(template).toContain('await connection();');
+      expect(template).toContain(
+        'Sentry.logger.info("Sentry example API called")',
+      );
+    });
+  });
+
+  describe('next.config templates', () => {
+    const options = '{ org: "my-org", project: "my-project" }';
+
+    it('CJS template imports withSentryConfig from @sentry/nextjs/config', () => {
+      const template = getNextjsConfigCjsTemplate(options);
+      expect(template).toContain(
+        'const { withSentryConfig } = require("@sentry/nextjs/config");',
+      );
+      expect(template).toContain(
+        `module.exports = withSentryConfig(nextConfig, ${options});`,
+      );
+    });
+
+    it('MJS template imports withSentryConfig from @sentry/nextjs/config', () => {
+      const template = getNextjsConfigMjsTemplate(options);
+      expect(template).toContain(
+        'import { withSentryConfig } from "@sentry/nextjs/config";',
+      );
+      expect(template).toContain(
+        `export default withSentryConfig(nextConfig, ${options});`,
+      );
+    });
+
+    it('CJS appendix imports withSentryConfig from @sentry/nextjs/config', () => {
+      const template = getNextjsConfigCjsAppendix(options);
+      expect(template).toContain(
+        'const { withSentryConfig } = require("@sentry/nextjs/config");',
+      );
+      expect(template).toContain(
+        `module.exports = withSentryConfig(module.exports, ${options});`,
+      );
+    });
+
+    it('ESM copy-paste snippet imports withSentryConfig from @sentry/nextjs/config', () => {
+      const template = getNextjsConfigEsmCopyPasteSnippet(options);
+      expect(template).toContain(
+        'import { withSentryConfig } from "@sentry/nextjs/config";',
+      );
+      expect(template).toContain(
+        `export default withSentryConfig(yourNextConfig, ${options});`,
+      );
+    });
+
+    it('uses the root export when an older SDK requires it', () => {
+      const cjs = getNextjsConfigCjsTemplate(options, '@sentry/nextjs');
+      const mjs = getNextjsConfigMjsTemplate(options, '@sentry/nextjs');
+      const appendix = getNextjsConfigCjsAppendix(options, '@sentry/nextjs');
+      const snippet = getNextjsConfigEsmCopyPasteSnippet(
+        options,
+        '@sentry/nextjs',
+      );
+
+      expect(cjs).toContain(
+        'const { withSentryConfig } = require("@sentry/nextjs");',
+      );
+      expect(mjs).toContain(
+        'import { withSentryConfig } from "@sentry/nextjs";',
+      );
+      expect(appendix).toContain(
+        'const { withSentryConfig } = require("@sentry/nextjs");',
+      );
+      expect(snippet).toContain(
+        'import { withSentryConfig } from "@sentry/nextjs";',
+      );
+      for (const template of [cjs, mjs, appendix, snippet]) {
+        expect(template).not.toContain('@sentry/nextjs/config');
+      }
+    });
+
+    it('never references the root @sentry/nextjs export for withSentryConfig by default', () => {
+      for (const template of [
+        getNextjsConfigCjsTemplate(options),
+        getNextjsConfigMjsTemplate(options),
+        getNextjsConfigCjsAppendix(options),
+        getNextjsConfigEsmCopyPasteSnippet(options),
+      ]) {
+        expect(template).not.toMatch(/["']@sentry\/nextjs["']/);
+      }
     });
   });
 });

@@ -9,6 +9,7 @@ import { run as legacyRun } from '../lib/Setup';
 import { runAndroidWizard } from './android/android-wizard';
 import { runAngularWizard } from './angular/angular-wizard';
 import { runAppleWizard } from './apple/apple-wizard';
+import { runAppleSnapshotsWizard } from './apple/snapshots/apple-snapshots-wizard';
 import { runFlutterWizard } from './flutter/flutter-wizard';
 import { runNextjsWizard } from './nextjs/nextjs-wizard';
 import { runNuxtWizard } from './nuxt/nuxt-wizard';
@@ -26,6 +27,7 @@ type WizardIntegration =
   | 'reactNative'
   | 'flutter'
   | 'ios'
+  | 'appleSnapshots'
   | 'android'
   | 'cordova'
   | 'electron'
@@ -45,6 +47,7 @@ type Args = {
   skipConnect: boolean;
   debug: boolean;
   quiet: boolean;
+  nonInteractive?: boolean;
   disableTelemetry: boolean;
   spotlight?: boolean;
   promoCode?: string;
@@ -68,6 +71,8 @@ type Args = {
   comingFrom?: string;
   ignoreGitChanges?: boolean;
   xcodeProjectDir?: string;
+  appTarget?: string;
+  hostedTestTarget?: string;
 };
 
 function preSelectedProjectArgsToObject(
@@ -121,6 +126,7 @@ export async function run(argv: Args) {
           { value: 'reactNative', label: 'React Native' },
           { value: 'flutter', label: 'Flutter' },
           { value: 'ios', label: 'iOS' },
+          { value: 'appleSnapshots', label: 'Apple Snapshots' },
           { value: 'angular', label: 'Angular' },
           { value: 'android', label: 'Android' },
           { value: 'cordova', label: 'Cordova' },
@@ -174,6 +180,16 @@ export async function run(argv: Args) {
       });
       break;
 
+    case 'appleSnapshots':
+      await runAppleSnapshotsWizard({
+        ...wizardOptions,
+        projectDir: finalArgs.xcodeProjectDir,
+        appTarget: finalArgs.appTarget,
+        hostedTestTarget: finalArgs.hostedTestTarget,
+        nonInteractive: finalArgs.nonInteractive ?? false,
+      });
+      break;
+
     case 'android':
       await runAndroidWizard(wizardOptions);
       break;
@@ -215,6 +231,7 @@ export async function run(argv: Args) {
       void legacyRun(
         {
           ...argv,
+          quiet: finalArgs.quiet,
           url: argv.url ?? '',
           integration: Integration.cordova,
           platform: argv.platform ?? [],
@@ -228,6 +245,7 @@ export async function run(argv: Args) {
       void legacyRun(
         {
           ...argv,
+          quiet: finalArgs.quiet,
           url: argv.url ?? '',
           integration: Integration.electron,
           platform: argv.platform ?? [],

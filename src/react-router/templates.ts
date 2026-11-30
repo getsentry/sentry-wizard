@@ -1,4 +1,23 @@
 import { makeCodeSnippet } from '../utils/clack';
+import { getDataCollectionSnippet } from '../utils/data-collection';
+import { getSentryReactRouterVitePluginImportPath } from './sdk-version';
+
+const DATA_COLLECTION_HINT = `  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/react-router/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },`;
+
+/**
+ * The active PII-reducing preset when the user opted in, the commented-out
+ * hint otherwise.
+ */
+export function getDataCollectionBlock(reduceDataCollection: boolean): string {
+  return reduceDataCollection
+    ? getDataCollectionSnippet('  ')
+    : DATA_COLLECTION_HINT;
+}
 
 export const EXAMPLE_PAGE_TEMPLATE_TSX = `import type { Route } from "./+types/sentry-example-page";
 
@@ -22,7 +41,7 @@ function generateServerInstrumentationCode(
   dsn: string,
   enableTracing: boolean,
   enableProfiling: boolean,
-  enableLogs: boolean,
+  reduceDataCollection: boolean,
 ): string {
   return `import * as Sentry from '@sentry/react-router';${
     enableProfiling
@@ -33,18 +52,14 @@ function generateServerInstrumentationCode(
 Sentry.init({
   dsn: "${dsn}",
 
-  // Adds request headers and IP for users, for more info visit:
-  // https://docs.sentry.io/platforms/javascript/guides/react-router/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,${
-    enableLogs
-      ? '\n\n  // Enable logs to be sent to Sentry\n  enableLogs: true,'
-      : ''
-  }${enableProfiling ? '\n\n  integrations: [nodeProfilingIntegration()],' : ''}
+${getDataCollectionBlock(reduceDataCollection)}${
+    enableProfiling ? '\n\n  integrations: [nodeProfilingIntegration()],' : ''
+  }
   tracesSampleRate: ${enableTracing ? '1.0' : '0'}, ${
-    enableTracing ? '// Capture 100% of the transactions' : ''
+    enableTracing ? '// Capture 100% of the traces' : ''
   }${
     enableProfiling
-      ? '\n  profilesSampleRate: 1.0, // profile every transaction'
+      ? `\n  profileSessionSampleRate: 1.0, // profile every session\n  profileLifecycle: "trace", // profile while a trace is active`
       : ''
   }${
     enableTracing
@@ -69,14 +84,14 @@ Sentry.init({
 export const getSentryInstrumentationServerContent = (
   dsn: string,
   enableTracing: boolean,
-  enableProfiling = false,
-  enableLogs = false,
+  enableProfiling: boolean,
+  reduceDataCollection: boolean,
 ) => {
   return generateServerInstrumentationCode(
     dsn,
     enableTracing,
     enableProfiling,
-    enableLogs,
+    reduceDataCollection,
   );
 };
 
@@ -84,7 +99,7 @@ export const getManualClientEntryContent = (
   dsn: string,
   enableTracing: boolean,
   enableReplay: boolean,
-  enableLogs: boolean,
+  reduceDataCollection: boolean,
   useInstrumentationAPI = false,
   useOnError = false,
 ) => {
@@ -102,26 +117,18 @@ import { startTransition, StrictMode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { HydratedRouter } from 'react-router/dom';
 
-${plus(
-  `const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });`,
-)}
+${plus(`const tracing = Sentry.reactRouterTracingIntegration();`)}
 
 ${plus(`Sentry.init({
   dsn: "${dsn}",
 
-  // Adds request headers and IP for users, for more info visit:
-  // https://docs.sentry.io/platforms/javascript/guides/react-router/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
 
   integrations: [
     ${integrationsStr}
   ],
 
-  ${
-    enableLogs
-      ? '// Enable logs to be sent to Sentry\n  enableLogs: true,\n\n  '
-      : ''
-  }tracesSampleRate: 1.0, //  Capture 100% of the transactions
+  tracesSampleRate: 1.0, //  Capture 100% of the traces
 
   // Set \`tracePropagationTargets\` to declare which URL(s) should have trace propagation enabled
   // In production, replace "yourserver.io" with your actual backend domain
@@ -139,7 +146,7 @@ startTransition(() => {
       ${plus(
         `<HydratedRouter${
           useOnError ? ' onError={Sentry.sentryOnError}' : ''
-        } unstable_instrumentations={[tracing.clientInstrumentation]} />`,
+        } instrumentations={[tracing.clientInstrumentation]} />`,
       )}
     </StrictMode>
   );
@@ -169,20 +176,14 @@ import { HydratedRouter } from 'react-router/dom';
 ${plus(`Sentry.init({
   dsn: "${dsn}",
 
-  // Adds request headers and IP for users, for more info visit:
-  // https://docs.sentry.io/platforms/javascript/guides/react-router/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
 
   integrations: [
     ${integrationsStr}
   ],
 
-  ${
-    enableLogs
-      ? '// Enable logs to be sent to Sentry\n  enableLogs: true,\n\n  '
-      : ''
-  }tracesSampleRate: ${enableTracing ? '1.0' : '0'},${
-  enableTracing ? ' //  Capture 100% of the transactions' : ''
+  tracesSampleRate: ${enableTracing ? '1.0' : '0'},${
+  enableTracing ? ' //  Capture 100% of the traces' : ''
 }${
   enableTracing
     ? '\n\n  // Set `tracePropagationTargets` to declare which URL(s) should have trace propagation enabled\n  // In production, replace "yourserver.io" with your actual backend domain\n  tracePropagationTargets: [/^\\//, /^https:\\/\\/yourserver\\.io\\/api/],'
@@ -230,7 +231,7 @@ ${plus(`export const handleError = Sentry.createSentryHandleError({
 });`)}
 
 ${plus(`// Enable automatic server-side instrumentation for loaders, actions, middleware
-export const unstable_instrumentations = [Sentry.createSentryServerInstrumentation()];`)}
+export const instrumentations = [Sentry.createSentryServerInstrumentation()];`)}
 
 // ... rest of your server entry`),
     );
@@ -283,7 +284,7 @@ export const getManualServerInstrumentContent = (
   dsn: string,
   enableTracing: boolean,
   enableProfiling: boolean,
-  enableLogs = false,
+  reduceDataCollection: boolean,
 ) => {
   return makeCodeSnippet(true, (unchanged, plus) =>
     plus(
@@ -291,19 +292,24 @@ export const getManualServerInstrumentContent = (
         dsn,
         enableTracing,
         enableProfiling,
-        enableLogs,
+        reduceDataCollection,
       ),
     ),
   );
 };
 
-export const getManualReactRouterConfigContent = (isTS = true) => {
+export const getManualReactRouterConfigContent = (
+  isTS = true,
+  vitePluginImportPath: string = getSentryReactRouterVitePluginImportPath(
+    undefined,
+  ),
+) => {
   return makeCodeSnippet(true, (unchanged, plus) =>
     isTS
       ? unchanged(`${plus(
           'import type { Config } from "@react-router/dev/config";',
         )}
-${plus("import { sentryOnBuildEnd } from '@sentry/react-router';")}
+${plus(`import { sentryOnBuildEnd } from '${vitePluginImportPath}';`)}
 
 export default {
   ${plus('ssr: true,')}
@@ -318,7 +324,7 @@ export default {
 //   await sentryOnBuildEnd(args);
 // }`)
       : unchanged(`${plus(
-          "import { sentryOnBuildEnd } from '@sentry/react-router';",
+          `import { sentryOnBuildEnd } from '${vitePluginImportPath}';`,
         )}
 
 export default {
@@ -339,10 +345,13 @@ export default {
 export const getManualViteConfigContent = (
   orgSlug: string,
   projectSlug: string,
+  vitePluginImportPath: string = getSentryReactRouterVitePluginImportPath(
+    undefined,
+  ),
 ) => {
   return makeCodeSnippet(true, (unchanged, plus) =>
     unchanged(`${plus(
-      "import { sentryReactRouter } from '@sentry/react-router';",
+      `import { sentryReactRouter } from '${vitePluginImportPath}';`,
     )}
 import { defineConfig } from 'vite';
 

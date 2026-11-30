@@ -15,7 +15,7 @@ import {
 //@ts-expect-error - clifty is ESM only
 import { KEYS, withEnv } from 'clifty';
 
-// Expects React Router >= 7.9.5
+// Expects React Router >= 7.15.0
 async function runWizardWithInstrumentationAPI(
   projectDir: string,
 ): Promise<number> {
@@ -30,12 +30,14 @@ async function runWizardWithInstrumentationAPI(
     .expectOutput('Installed @sentry/react-router', {
       timeout: 240_000,
     })
+    .whenAsked(
+      'Do you want to reduce this to avoid sending personally identifiable information',
+    )
+    .respondWith(KEYS.ENTER) // No
 
     .whenAsked('Do you want to enable Tracing')
     .respondWith(KEYS.ENTER) // Yes
     .whenAsked('Do you want to enable Session Replay')
-    .respondWith(KEYS.ENTER) // Yes
-    .whenAsked('Do you want to enable Logs')
     .respondWith(KEYS.ENTER) // Yes
     .whenAsked('Do you want to enable Profiling')
     .respondWith(KEYS.ENTER) // Yes
@@ -88,9 +90,9 @@ describe('React Router Instrumentation API', () => {
       checkFileContents(`${projectDir}/app/entry.client.tsx`, [
         'import * as Sentry from',
         '@sentry/react-router',
-        'const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });',
+        'const tracing = Sentry.reactRouterTracingIntegration();',
         'integrations: [tracing',
-        'unstable_instrumentations={[tracing.clientInstrumentation]}',
+        'instrumentations={[tracing.clientInstrumentation]}',
       ]);
     });
 
@@ -100,7 +102,7 @@ describe('React Router Instrumentation API', () => {
         '@sentry/react-router',
         'Sentry.wrapSentryHandleRequest(',
         'export const handleError = Sentry.createSentryHandleError(',
-        'export const unstable_instrumentations = [Sentry.createSentryServerInstrumentation()]',
+        'export const instrumentations = [Sentry.createSentryServerInstrumentation()]',
       ]);
     });
 

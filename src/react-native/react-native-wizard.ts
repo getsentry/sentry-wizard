@@ -6,7 +6,7 @@ import * as fs from 'fs';
 
 import * as Sentry from '@sentry/node';
 import { platform } from 'os';
-import { podInstall } from '../apple/cocoapod';
+import { addModularHeaders, podInstall, usesCocoaPod } from './cocoapod';
 import { traceStep, withTelemetry } from '../telemetry';
 import { offerProjectScopedMcpConfig } from '../utils/clack/mcp-config';
 import {
@@ -54,6 +54,7 @@ import {
   findDebugFilesUploadPhase,
   getValidExistingBuildPhases,
   patchBundlePhase,
+  usesSwiftPMAutolinking,
   writeXcodeProject,
 } from './xcode';
 
@@ -187,6 +188,21 @@ Or setup using ${chalk.cyan(
     url: sentryUrl,
   };
 
+  // Ask if user wants to enable Logs
+  const enableLogs = await abortIfCancelled(
+    clack.confirm({
+      message:
+        'Do you want to enable Logs? Structured logs allow you to send, view and query logs and parameters sent from your applications (See https://docs.sentry.io/platforms/react-native/logs/)',
+    }),
+  );
+  Sentry.setTag('enable-logs', enableLogs);
+
+  if (enableLogs) {
+    clack.log.info(
+      `Logs will be enabled with default settings. You can send logs using the Sentry.logger APIs.`,
+    );
+  }
+
   // Ask if user wants to enable Session Replay
   const enableSessionReplay = await abortIfCancelled(
     clack.confirm({
@@ -205,33 +221,18 @@ Or setup using ${chalk.cyan(
     );
   }
 
-  // Ask if user wants to enable the Feedback Widget
+  // Ask if user wants to enable the User Feedback Widget
   const enableFeedbackWidget = await abortIfCancelled(
     clack.confirm({
       message:
-        'Do you want to enable the Feedback Widget to collect feedback from your users? (See https://docs.sentry.io/platforms/react-native/user-feedback/)',
+        'Do you want to enable the User Feedback Widget to collect feedback from your users? (See https://docs.sentry.io/platforms/react-native/user-feedback/)',
     }),
   );
   Sentry.setTag('enable-feedback-widget', enableFeedbackWidget);
 
   if (enableFeedbackWidget) {
     clack.log.info(
-      `The Feedback Widget will be enabled with default settings. You can show the widget by calling Sentry.showFeedbackWidget() in your code.`,
-    );
-  }
-
-  // Ask if user wants to enable Logs
-  const enableLogs = await abortIfCancelled(
-    clack.confirm({
-      message:
-        'Do you want to enable Logs? (See https://docs.sentry.io/platforms/react-native/logs/)',
-    }),
-  );
-  Sentry.setTag('enable-logs', enableLogs);
-
-  if (enableLogs) {
-    clack.log.info(
-      `Logs will be enabled with default settings. You can send logs using the Sentry.logger APIs.`,
+      `The User Feedback Widget will be enabled with default settings. You can show the widget by calling Sentry.showFeedbackWidget() in your code.`,
     );
   }
 
@@ -349,13 +350,38 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
     gitignore: false,
   });
 
-  if (platform() === 'darwin' && (await confirmPodInstall())) {
-    await traceStep('pod-install', () => podInstall('ios'));
-  }
-
   const xcodeProjectPath = traceStep('find-xcode-project', () =>
     getFirstMatchedPath(XCODE_PROJECT),
   );
+
+  // `react-native spm add --deintegrate` keeps a Podfile that `pod install`
+  // cannot parse.
+  const usesSwiftPM =
+    !!xcodeProjectPath && usesSwiftPMAutolinking(xcodeProjectPath);
+  Sentry.setTag(
+    'ios-dependency-manager',
+    usesSwiftPM ? 'swiftpm' : 'cocoapods',
+  );
+
+  if (usesSwiftPM) {
+    clack.log.info(
+      `The iOS project uses Swift Package Manager. The wizard does not change the ${chalk.cyan(
+        'Podfile',
+      )} and does not run ${chalk.cyan('pod install')}.`,
+    );
+  } else {
+    // The RNSentry pod is a Swift pod and requires `use_modular_headers!` in the
+    // Podfile to integrate as a static library. Patch it before `pod install` so
+    // the install succeeds now and any later manual `pod install` keeps working.
+    if (usesCocoaPod('ios')) {
+      traceStep('add-modular-headers', () => addModularHeaders('ios'));
+    }
+
+    if (platform() === 'darwin' && (await confirmPodInstall())) {
+      await traceStep('pod-install', () => podInstall('ios'));
+    }
+  }
+
   Sentry.setTag(
     'xcode-project-status',
     xcodeProjectPath ? 'found' : 'not-found',

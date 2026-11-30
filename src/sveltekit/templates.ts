@@ -1,10 +1,29 @@
+import { getDataCollectionSnippet } from '../utils/data-collection';
+
+const DATA_COLLECTION_HINT = `  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },`;
+
+/**
+ * The active PII-reducing preset when the user opted in, the commented-out
+ * hint otherwise.
+ */
+function getDataCollectionBlock(reduceDataCollection: boolean): string {
+  return reduceDataCollection
+    ? getDataCollectionSnippet('  ')
+    : DATA_COLLECTION_HINT;
+}
+
 export function getClientHooksTemplate(
   dsn: string,
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ) {
   return `import { handleErrorWithSentry, replayIntegration } from "@sentry/sveltekit";
 import * as Sentry from '@sentry/sveltekit';
@@ -15,13 +34,6 @@ ${
   selectedFeatures.performance
     ? `
   tracesSampleRate: 1.0,
-`
-    : ''
-}
-${
-  selectedFeatures.logs
-    ? `  // Enable logs to be sent to Sentry
-  enableLogs: true,
 `
     : ''
 }
@@ -40,9 +52,7 @@ ${
     : ''
 }
 
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
 });
 
 // If you have a custom error handler, pass it to \`handleErrorWithSentry\`
@@ -55,9 +65,9 @@ export function getServerHooksTemplate(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
   includeSentryInit: boolean,
+  reduceDataCollection: boolean,
 ) {
   const sentryInit = includeSentryInit
     ? `import * as Sentry from '@sentry/sveltekit';
@@ -71,17 +81,7 @@ ${
 `
     : ''
 }
-${
-  selectedFeatures.logs
-    ? `  // Enable logs to be sent to Sentry
-  enableLogs: true,
-`
-    : ''
-}
-
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,
+${getDataCollectionBlock(reduceDataCollection)}
 
   // uncomment the line below to enable Spotlight (https://spotlightjs.com)
   // spotlight: import.meta.env.DEV,
@@ -104,8 +104,8 @@ export function getInstrumentationServerTemplate(
   dsn: string,
   selectedFeatures: {
     performance: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ) {
   return `import * as Sentry from '@sentry/sveltekit';
 
@@ -117,15 +117,12 @@ ${
   tracesSampleRate: 1.0,
 `
     : ''
-}
-${
-  selectedFeatures.logs
-    ? `  // Enable logs to be sent to Sentry
-  enableLogs: true,
+}${
+    reduceDataCollection
+      ? `${getDataCollectionSnippet('  ')}
 `
-    : ''
-}
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+      : ''
+  }  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
   // spotlight: import.meta.env.DEV,
 });`;
 }

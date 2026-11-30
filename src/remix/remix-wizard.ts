@@ -15,13 +15,18 @@ import {
   getOrAskForProjectData,
   getPackageDotJson,
   installPackage,
+  printSdkV11MigrationGuideIfOutdated,
   isUsingTypeScript,
   printWelcome,
   rcCliSetupConfig,
   runPrettierIfInstalled,
 } from '../utils/clack';
+import {
+  askShouldReduceDataCollection,
+  sdkSupportsDataCollection,
+} from '../utils/data-collection';
 import { debug } from '../utils/debug';
-import { hasPackageInstalled } from '../utils/package-json';
+import { getPackageVersion, hasPackageInstalled } from '../utils/package-json';
 import type { WizardOptions } from '../utils/types';
 import { offerProjectScopedMcpConfig } from '../utils/clack/mcp-config';
 import { createExamplePage } from './sdk-example';
@@ -38,6 +43,7 @@ import {
 } from './sdk-setup';
 import { isHydrogenApp } from './utils';
 import { abortIfSpotlightNotSupported } from '../utils/abort-if-sportlight-not-supported';
+import { warnIfNodeVersionUnsupportedBySdkV11 } from '../utils/node-version';
 
 export async function runRemixWizard(options: WizardOptions): Promise<void> {
   return withTelemetry(
@@ -70,6 +76,8 @@ async function runRemixWizardWithTelemetry(
     return;
   }
 
+  warnIfNodeVersionUnsupportedBySdkV11();
+
   await confirmContinueIfNoOrDirtyGitRepo({
     ignoreGitChanges: options.ignoreGitChanges,
     cwd: undefined,
@@ -86,12 +94,27 @@ async function runRemixWizardWithTelemetry(
 
   const { selectedProject, authToken, sentryUrl, selfHosted } = projectData;
 
+  printSdkV11MigrationGuideIfOutdated('@sentry/remix', packageJson);
+
   await installPackage({
-    packageName: '@sentry/remix@^10',
+    packageName: '@sentry/remix@^11',
     packageNameDisplayLabel: '@sentry/remix',
     alreadyInstalled: hasPackageInstalled('@sentry/remix', packageJson),
     forceInstall,
   });
+
+  // The install may have been skipped (user declined the update prompt), so
+  // re-read package.json to learn which SDK major is actually installed.
+  const installedSdkVersion = getPackageVersion(
+    '@sentry/remix',
+    await getPackageDotJson(),
+  );
+
+  // From v11 on, the SDK collects rich context by default, so offer to
+  // reduce collection of data that can identify users.
+  const reduceDataCollection =
+    sdkSupportsDataCollection(installedSdkVersion, '^10') &&
+    (await askShouldReduceDataCollection());
 
   const dsn = selectedProject.keys[0].dsn.public;
 
@@ -111,13 +134,6 @@ async function runRemixWizardWithTelemetry(
         'Session Replay',
       )} to get a video-like reproduction of errors during a user session?`,
       enabledHint: 'recommended, but increases bundle size',
-    },
-    {
-      id: 'logs',
-      prompt: `Do you want to enable ${chalk.bold(
-        'Logs',
-      )} to send your application logs to Sentry?`,
-      enabledHint: 'recommended',
     },
   ] as const);
 
@@ -183,7 +199,12 @@ async function runRemixWizardWithTelemetry(
 
   await traceStep('Initialize Sentry on client entry', async () => {
     try {
-      await initializeSentryOnEntryClient(dsn, isTS, selectedFeatures);
+      await initializeSentryOnEntryClient(
+        dsn,
+        isTS,
+        selectedFeatures,
+        reduceDataCollection,
+      );
     } catch (e) {
       clack.log.warn(`Could not initialize Sentry on client entry.
   Please do it manually using instructions from https://docs.sentry.io/platforms/javascript/guides/remix/manual-setup/`);
@@ -198,6 +219,7 @@ async function runRemixWizardWithTelemetry(
       instrumentationFile = await createServerInstrumentationFile(
         dsn,
         selectedFeatures,
+        reduceDataCollection,
       );
     } catch (e) {
       clack.log.warn(
@@ -216,6 +238,7 @@ async function runRemixWizardWithTelemetry(
         serverFileInstrumented = await insertServerInstrumentationFile(
           dsn,
           selectedFeatures,
+          reduceDataCollection,
         );
       } catch (e) {
         clack.log.warn(

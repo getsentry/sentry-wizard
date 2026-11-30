@@ -1,5 +1,29 @@
 import chalk from 'chalk';
 import { makeCodeSnippet } from '../utils/clack';
+import { getDataCollectionSnippet } from '../utils/data-collection';
+
+const DATA_COLLECTION_HINT = `  dataCollection: {
+    // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:
+    // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#dataCollection
+    // userInfo: false,
+    // httpBodies: [],
+  },`;
+
+/**
+ * The active PII-reducing preset when the user opted in, the commented-out
+ * hint otherwise.
+ */
+function getDataCollectionBlock(reduceDataCollection: boolean): string {
+  return reduceDataCollection
+    ? getDataCollectionSnippet('  ')
+    : DATA_COLLECTION_HINT;
+}
+
+/** Root export of the Next.js SDK. Exposes `withSentryConfig` up to SDK v10 only. */
+export const SENTRY_NEXTJS_ROOT_IMPORT_PATH = '@sentry/nextjs';
+
+/** Subpath that exposes `withSentryConfig` since SDK 10.73.0 and is the only location in v11. */
+export const SENTRY_NEXTJS_CONFIG_IMPORT_PATH = '@sentry/nextjs/config';
 
 type WithSentryConfigOptions = {
   orgSlug: string;
@@ -18,7 +42,7 @@ export function getWithSentryConfigOptionsTemplate({
 }: WithSentryConfigOptions): string {
   return `{
   // For all available options, see:
-  // https://www.npmjs.com/package/@sentry/webpack-plugin#options
+  // https://docs.sentry.io/platforms/javascript/guides/nextjs/sourcemaps/uploading/bundler-plugin-options/
 
   org: "${orgSlug}",
   project: "${projectSlug}",${
@@ -60,8 +84,9 @@ export function getWithSentryConfigOptionsTemplate({
 
 export function getNextjsConfigCjsTemplate(
   withSentryConfigOptionsTemplate: string,
+  withSentryConfigImportPath: string = SENTRY_NEXTJS_CONFIG_IMPORT_PATH,
 ): string {
-  return `const { withSentryConfig } = require("@sentry/nextjs");
+  return `const { withSentryConfig } = require("${withSentryConfigImportPath}");
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {};
@@ -72,8 +97,9 @@ module.exports = withSentryConfig(nextConfig, ${withSentryConfigOptionsTemplate}
 
 export function getNextjsConfigMjsTemplate(
   withSentryConfigOptionsTemplate: string,
+  withSentryConfigImportPath: string = SENTRY_NEXTJS_CONFIG_IMPORT_PATH,
 ): string {
-  return `import { withSentryConfig } from "@sentry/nextjs";
+  return `import { withSentryConfig } from "${withSentryConfigImportPath}";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {};
@@ -84,12 +110,13 @@ export default withSentryConfig(nextConfig, ${withSentryConfigOptionsTemplate});
 
 export function getNextjsConfigCjsAppendix(
   withSentryConfigOptionsTemplate: string,
+  withSentryConfigImportPath: string = SENTRY_NEXTJS_CONFIG_IMPORT_PATH,
 ): string {
   return `
 
 // Injected content via Sentry wizard below
 
-const { withSentryConfig } = require("@sentry/nextjs");
+const { withSentryConfig } = require("${withSentryConfigImportPath}");
 
 module.exports = withSentryConfig(module.exports, ${withSentryConfigOptionsTemplate});
 `;
@@ -97,11 +124,12 @@ module.exports = withSentryConfig(module.exports, ${withSentryConfigOptionsTempl
 
 export function getNextjsConfigEsmCopyPasteSnippet(
   withSentryConfigOptionsTemplate: string,
+  withSentryConfigImportPath: string = SENTRY_NEXTJS_CONFIG_IMPORT_PATH,
 ): string {
   return `
 
 // next.config.mjs
-import { withSentryConfig } from "@sentry/nextjs";
+import { withSentryConfig } from "${withSentryConfigImportPath}";
 
 export default withSentryConfig(yourNextConfig, ${withSentryConfigOptionsTemplate});
 `;
@@ -135,8 +163,8 @@ export function getSentryServersideConfigContents(
   selectedFeaturesMap: {
     replay: boolean;
     performance: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
   spotlight = false,
 ): string {
   let primer = '';
@@ -159,14 +187,6 @@ export function getSentryServersideConfigContents(
   tracesSampleRate: 1,`;
   }
 
-  let logsOptions = '';
-  if (selectedFeaturesMap.logs) {
-    logsOptions += `
-
-  // Enable logs to be sent to Sentry
-  enableLogs: true,`;
-  }
-
   const spotlightOptions = getSpotlightOption(spotlight);
 
   // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
@@ -175,11 +195,9 @@ export function getSentryServersideConfigContents(
 import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
-  dsn: "${dsn}",${performanceOptions}${logsOptions}
+  dsn: "${dsn}",${performanceOptions}
 
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,${spotlightOptions}
+${getDataCollectionBlock(reduceDataCollection)}${spotlightOptions}
 });
 `;
 }
@@ -189,8 +207,8 @@ export function getInstrumentationClientFileContents(
   selectedFeaturesMap: {
     replay: boolean;
     performance: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
   spotlight = false,
 ): string {
   const integrationsOptions = getClientIntegrationsSnippet({
@@ -219,13 +237,6 @@ export function getInstrumentationClientFileContents(
   tracesSampleRate: 1,`;
   }
 
-  let logsOptions = '';
-  if (selectedFeaturesMap.logs) {
-    logsOptions += `
-  // Enable logs to be sent to Sentry
-  enableLogs: true,`;
-  }
-
   const spotlightOptions = getSpotlightOption(spotlight);
 
   return `// This file configures the initialization of Sentry on the client.
@@ -235,11 +246,9 @@ export function getInstrumentationClientFileContents(
 import * as Sentry from "@sentry/nextjs";
 
 Sentry.init({
-  dsn: "${dsn}",${integrationsOptions}${performanceOptions}${logsOptions}${replayOptions}
+  dsn: "${dsn}",${integrationsOptions}${performanceOptions}${replayOptions}
 
-  // Enable sending user PII (Personally Identifiable Information)
-  // https://docs.sentry.io/platforms/javascript/guides/nextjs/configuration/options/#sendDefaultPii
-  sendDefaultPii: true,${spotlightOptions}
+${getDataCollectionBlock(reduceDataCollection)}${spotlightOptions}
 });
 
 export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;
@@ -253,21 +262,16 @@ export function getSentryExamplePageContents(options: {
   projectId: string;
   useClient: boolean;
   isTypeScript?: boolean;
-  logsEnabled?: boolean;
 }): string {
   const issuesPageLink = options.selfHosted
     ? `${options.sentryUrl}organizations/${options.orgSlug}/issues/?project=${options.projectId}`
     : `https://${options.orgSlug}.sentry.io/issues/?project=${options.projectId}`;
 
-  const loggerPageLoad = options.logsEnabled
-    ? `
-    Sentry.logger.info("Sentry example page loaded");`
-    : '';
+  const loggerPageLoad = `
+    Sentry.logger.info("Sentry example page loaded");`;
 
-  const loggerUserAction = options.logsEnabled
-    ? `
-            Sentry.logger.info("User clicked the button, throwing a sample error");`
-    : '';
+  const loggerUserAction = `
+            Sentry.logger.info("User clicked the button, throwing a sample error");`;
 
   return `${
     options.useClient ? '"use client";\n\n' : ''
@@ -509,21 +513,15 @@ export default function Page() {
 
 export function getSentryExamplePagesDirApiRoute({
   isTypeScript,
-  logsEnabled,
 }: {
   isTypeScript: boolean;
-  logsEnabled?: boolean;
 }) {
-  const sentryImport = logsEnabled
-    ? `import * as Sentry from "@sentry/nextjs";
+  const sentryImport = `import * as Sentry from "@sentry/nextjs";
 
-`
-    : '';
+`;
 
-  const loggerCall = logsEnabled
-    ? `  Sentry.logger.info("Sentry example API called");
-`
-    : '';
+  const loggerCall = `  Sentry.logger.info("Sentry example API called");
+`;
 
   return `${sentryImport}// Custom error class for Sentry testing
 class SentryExampleAPIError extends Error {
@@ -540,28 +538,46 @@ res.status(200).json({ name: "John Doe" });
 `;
 }
 
+export type ExampleApiRouteDynamicStrategy = 'force-dynamic' | 'connection';
+
 export function getSentryExampleAppDirApiRoute({
   isTypeScript,
-  logsEnabled,
+  dynamicStrategy,
 }: {
   isTypeScript: boolean;
-  logsEnabled?: boolean;
+  /**
+   * How the route opts out of static rendering so the throwing handler runs at
+   * request time instead of during the build:
+   * - `force-dynamic`: `export const dynamic = "force-dynamic"`. Needed on Next.js 14,
+   *   where GET route handlers are cached by default.
+   * - `connection`: `await connection()` from `next/server` (Next.js 15+). Required on
+   *   Next.js 16 with `cacheComponents`, which rejects route segment config.
+   */
+  dynamicStrategy: ExampleApiRouteDynamicStrategy;
 }) {
-  const sentryImport = logsEnabled
-    ? `import * as Sentry from "@sentry/nextjs";
-`
+  const useConnection = dynamicStrategy === 'connection';
+
+  const sentryImport = `import * as Sentry from "@sentry/nextjs";
+${useConnection ? 'import { connection } from "next/server";\n' : ''}`;
+
+  const forceDynamicExport = useConnection
+    ? ''
+    : `export const dynamic = "force-dynamic";
+
+`;
+
+  const connectionCall = useConnection
+    ? `
+  // Opt out of prerendering so the error is thrown at request time
+  await connection();`
     : '';
 
-  const loggerCall = logsEnabled
-    ? `
-  Sentry.logger.info("Sentry example API called");`
-    : '';
+  const loggerCall = `
+  Sentry.logger.info("Sentry example API called");`;
 
   // Note: We intentionally don't have a return statement after throw - it would be unreachable code
   // We also don't import NextResponse since we don't use it (Biome noUnusedImports rule)
-  return `${sentryImport}export const dynamic = "force-dynamic";
-
-class SentryExampleAPIError extends Error {
+  return `${sentryImport}${forceDynamicExport}class SentryExampleAPIError extends Error {
   constructor(message${isTypeScript ? ': string | undefined' : ''}) {
     super(message);
     this.name = "SentryExampleAPIError";
@@ -569,7 +585,9 @@ class SentryExampleAPIError extends Error {
 }
 
 // A faulty API route to test Sentry's error monitoring
-export function GET() {${loggerCall}
+export ${
+    useConnection ? 'async ' : ''
+  }function GET() {${connectionCall}${loggerCall}
   throw new SentryExampleAPIError(
     "This error is raised on the backend called by the example page.",
   );
@@ -712,13 +730,18 @@ export function getInstrumentationClientHookCopyPasteSnippet(
   selectedFeaturesMap: {
     replay: boolean;
     performance: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
   spotlight = false,
 ) {
   return makeCodeSnippet(true, (_unchanged, plus) => {
     return plus(
-      getInstrumentationClientFileContents(dsn, selectedFeaturesMap, spotlight),
+      getInstrumentationClientFileContents(
+        dsn,
+        selectedFeaturesMap,
+        reduceDataCollection,
+        spotlight,
+      ),
     );
   });
 }

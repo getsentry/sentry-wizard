@@ -30,10 +30,14 @@ describe('NextJS-14', () => {
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Select yarn
       .expectOutput('Installing @sentry/nextjs')
       .whenAsked(
-        'Do you want to route Sentry requests in the browser through your Next.js server',
+        'Do you want to reduce this to avoid sending personally identifiable information',
         {
           timeout: 240_000, // package installation can take a while in CI
         },
+      )
+      .respondWith(KEYS.ENTER) // No
+      .whenAsked(
+        'Do you want to route Sentry requests in the browser through your Next.js server',
       )
       .respondWith(KEYS.ENTER)
       .whenAsked('to track the performance of your application?')
@@ -41,8 +45,6 @@ describe('NextJS-14', () => {
       .whenAsked(
         'to get a video-like reproduction of errors during a user session?',
       )
-      .respondWith(KEYS.ENTER)
-      .whenAsked('to send your application logs to Sentry?')
       .respondWith(KEYS.ENTER)
       .whenAsked('Do you want to create an example page')
       .respondWith(KEYS.ENTER)
@@ -111,7 +113,7 @@ export const onRequestError = Sentry.captureRequestError;`,
 
   test('next.config file contains Sentry wrapper', () => {
     checkFileContents(`${projectDir}/next.config.mjs`, [
-      "import { withSentryConfig } from '@sentry/nextjs'",
+      "import { withSentryConfig } from '@sentry/nextjs/config'",
       'export default withSentryConfig(nextConfig, {',
     ]);
   });

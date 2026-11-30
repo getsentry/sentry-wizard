@@ -6,6 +6,8 @@ import * as path from 'path';
 
 export interface SentryCLIConfiguration {
   auth_token: string;
+  org: string;
+  project: string;
 }
 
 export function createSentryCLIRC(
@@ -13,7 +15,10 @@ export function createSentryCLIRC(
   params: SentryCLIConfiguration,
 ) {
   const rcPath = path.join(directory, '.sentryclirc');
-  fs.writeFileSync(rcPath, '[auth]\ntoken=' + params.auth_token);
+  fs.writeFileSync(
+    rcPath,
+    `[defaults]\norg=${params.org}\nproject=${params.project}\n\n[auth]\ntoken=${params.auth_token}\n`,
+  );
 
   const gitignorePath = path.join(directory, '.gitignore');
   if (!fs.existsSync(gitignorePath)) {
@@ -23,7 +28,7 @@ export function createSentryCLIRC(
     fs.writeFileSync(gitignorePath, '.sentryclirc');
   } else {
     const gitIgnore = fs.readFileSync(gitignorePath).toString();
-    if (!gitIgnore.includes('.sentryclirc')) {
+    if (!gitignoreHasEntry(gitIgnore, '.sentryclirc')) {
       clack.log.info(
         `Appending .sentryclirc to .gitignore file at path: ${chalk.cyan(
           gitignorePath,
@@ -32,4 +37,20 @@ export function createSentryCLIRC(
       fs.appendFileSync(gitignorePath, '\n.sentryclirc\n');
     }
   }
+}
+
+/**
+ * Whether `.gitignore` content already has a line that ignores `filename`.
+ * Only an exact `filename` or `/filename` line counts, so a comment or another
+ * pattern that mentions the name does not.
+ */
+export function gitignoreHasEntry(
+  gitIgnore: string,
+  filename: string,
+): boolean {
+  return gitIgnore.split(/\r?\n/).some((line) => {
+    // Git drops trailing spaces from a pattern, but not leading ones.
+    const pattern = line.trimEnd();
+    return pattern === filename || pattern === `/${filename}`;
+  });
 }

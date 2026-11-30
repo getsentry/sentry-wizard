@@ -12,13 +12,13 @@ describe('initializeSentryOnEntryClient', () => {
     const selectedFeatures = {
       performance: true,
       replay: true,
-      logs: true,
     };
 
     const result = updateEntryClientMod(
       originalEntryClientMod,
       dsn,
       selectedFeatures,
+      false,
     );
 
     expect(result.generate().code).toMatchInlineSnapshot(`
@@ -34,7 +34,6 @@ describe('initializeSentryOnEntryClient', () => {
       init({
           dsn: "https://sentry.io/123",
           tracesSampleRate: 1,
-          enableLogs: true,
 
           integrations: [browserTracingIntegration({
             useEffect,
@@ -46,8 +45,7 @@ describe('initializeSentryOnEntryClient', () => {
           })],
 
           replaysSessionSampleRate: 0.1,
-          replaysOnErrorSampleRate: 1,
-          sendDefaultPii: true
+          replaysOnErrorSampleRate: 1
       })"
     `);
   });
@@ -60,13 +58,13 @@ describe('initializeSentryOnEntryClient', () => {
     const selectedFeatures = {
       performance: false,
       replay: true,
-      logs: false,
     };
 
     const result = updateEntryClientMod(
       originalEntryClientMod,
       dsn,
       selectedFeatures,
+      false,
     );
 
     expect(result.generate().code).toMatchInlineSnapshot(`
@@ -81,8 +79,7 @@ describe('initializeSentryOnEntryClient', () => {
           })],
 
           replaysSessionSampleRate: 0.1,
-          replaysOnErrorSampleRate: 1,
-          sendDefaultPii: true
+          replaysOnErrorSampleRate: 1
       })"
     `);
   });
@@ -95,13 +92,13 @@ describe('initializeSentryOnEntryClient', () => {
     const selectedFeatures = {
       performance: true,
       replay: false,
-      logs: false,
     };
 
     const result = updateEntryClientMod(
       originalEntryClientMod,
       dsn,
       selectedFeatures,
+      false,
     );
 
     expect(result.generate().code).toMatchInlineSnapshot(`
@@ -122,55 +119,26 @@ describe('initializeSentryOnEntryClient', () => {
             useEffect,
             useLocation,
             useMatches
-          })],
-
-          sendDefaultPii: true
+          })]
       })"
     `);
   });
 
-  it('should initialize Sentry on client entry with only logs enabled', () => {
-    // Empty entry.client.tsx file for testing
-    const originalEntryClientMod = parseModule('');
-
-    const dsn = 'https://sentry.io/123';
-    const selectedFeatures = {
-      performance: false,
-      replay: false,
-      logs: true,
-    };
-
-    const result = updateEntryClientMod(
-      originalEntryClientMod,
-      dsn,
-      selectedFeatures,
-    );
-
-    expect(result.generate().code).toMatchInlineSnapshot(`
-      "import {  init,} from "@sentry/remix";
-
-      init({
-          dsn: "https://sentry.io/123",
-          enableLogs: true
-      })"
-    `);
-  });
-
-  it('should initialize Sentry on client entry with performance and logs enabled', () => {
+  it('should add the dataCollection preset when reduced data collection is requested', () => {
     // Empty entry.client.tsx file for testing
     const originalEntryClientMod = parseModule('');
 
     const dsn = 'https://sentry.io/123';
     const selectedFeatures = {
       performance: true,
-      replay: false,
-      logs: true,
+      replay: true,
     };
 
     const result = updateEntryClientMod(
       originalEntryClientMod,
       dsn,
       selectedFeatures,
+      true,
     );
 
     expect(result.generate().code).toMatchInlineSnapshot(`
@@ -181,20 +149,36 @@ describe('initializeSentryOnEntryClient', () => {
         useMatches,
       } from "@remix-run/react";
 
-      import {  init, browserTracingIntegration,} from "@sentry/remix";
+      import {  init, replayIntegration, browserTracingIntegration,} from "@sentry/remix";
 
       init({
           dsn: "https://sentry.io/123",
           tracesSampleRate: 1,
-          enableLogs: true,
 
           integrations: [browserTracingIntegration({
             useEffect,
             useLocation,
             useMatches
+          }), replayIntegration({
+              maskAllText: true,
+              blockAllMedia: true
           })],
 
-          sendDefaultPii: true
+          replaysSessionSampleRate: 0.1,
+          replaysOnErrorSampleRate: 1,
+          // Turns off collection of data that could identify users. Adjust per category:
+          // https://docs.sentry.io/platforms/javascript/configuration/options/#dataCollection
+          dataCollection: {
+            userInfo: false,
+            graphQL: { document: false, variables: false },
+            genAI: { inputs: false, outputs: false },
+            databaseQueryData: false,
+            queues: false,
+            httpBodies: [],
+            httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+            cookies: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+            urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+          },
       })"
     `);
   });

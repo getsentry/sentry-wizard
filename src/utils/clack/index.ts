@@ -1,7 +1,8 @@
 import * as childProcess from 'node:child_process';
 import * as fs from 'node:fs';
 import { execSync } from 'node:child_process';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { createRequire } from 'node:module';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { setInterval } from 'node:timers';
 import { URL } from 'node:url';
 import * as path from 'path';
@@ -11,11 +12,16 @@ import * as clack from '@clack/prompts';
 import * as Sentry from '@sentry/node';
 import axios from 'axios';
 import chalk from 'chalk';
+import { gte, minVersion, validRange } from 'semver';
 import opn from 'opn';
 import { traceStep } from '../../telemetry';
 import { WIZARD_VERSION } from '../../version';
 import { debug } from '../debug';
-import { type PackageDotJson, hasPackageInstalled } from '../package-json';
+import {
+  type PackageDotJson,
+  getPackageVersion,
+  hasPackageInstalled,
+} from '../package-json';
 import {
   type PackageManager,
   _detectPackageManger,
@@ -23,7 +29,8 @@ import {
 } from '../package-manager';
 import { fulfillsVersionRange } from '../semver';
 import type { Feature, SentryProjectData, WizardOptions } from '../types';
-import { getUncommittedOrUntrackedFiles, isInGitRepo } from '../git';
+import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from '../git';
+import { gitignoreHasEntry } from '../sentrycli-utils';
 
 export const SENTRY_DOT_ENV_FILE = '.env.sentry-build-plugin';
 export const SENTRY_CLI_RC_FILE = '.sentryclirc';
@@ -201,17 +208,30 @@ You can turn this off at any time by running ${chalk.cyanBright(
  * @param options.ignoreGitChanges If true, the wizard will not check if the project is a git repository.
  * @param options.cwd The directory of the project. If undefined, the current process working directory will be used.
  */
-export async function confirmContinueIfNoOrDirtyGitRepo(options: {
+export async function confirmContinueIfNoOrDirtyGitRepo({
+  ignoreGitChanges,
+  cwd,
+  nonInteractive = false,
+}: {
   ignoreGitChanges: boolean | undefined;
   cwd: string | undefined;
+  nonInteractive?: boolean;
 }): Promise<void> {
   return traceStep('check-git-status', async () => {
     if (
       !isInGitRepo({
-        cwd: options.cwd,
+        cwd: cwd,
       }) &&
-      options.ignoreGitChanges !== true
+      ignoreGitChanges !== true
     ) {
+      if (nonInteractive) {
+        clack.log.error(
+          'Project is not inside a git repository in non-interactive mode. Run from a git repository or pass --ignore-git-changes to skip this safety check.',
+        );
+        Sentry.setTag('continue-without-git', false);
+        await abort();
+      }
+
       const continueWithoutGit = await abortIfCancelled(
         clack.confirm({
           message:
@@ -228,18 +248,27 @@ export async function confirmContinueIfNoOrDirtyGitRepo(options: {
       return;
     }
 
-    const uncommittedOrUntrackedFiles = getUncommittedOrUntrackedFiles();
-    if (
-      uncommittedOrUntrackedFiles.length &&
-      options.ignoreGitChanges !== true
-    ) {
+    const uncommittedOrUntrackedFilePaths = getUncommittedOrUntrackedFilePaths({
+      cwd: cwd,
+    });
+
+    if (uncommittedOrUntrackedFilePaths.length && ignoreGitChanges !== true) {
       clack.log.warn(
         `You have uncommitted or untracked files in your repo:
 
-${uncommittedOrUntrackedFiles.join('\n')}
+${uncommittedOrUntrackedFilePaths.map((file) => `- ${file}`).join('\n')}
 
 The wizard will create and update files.`,
       );
+
+      if (nonInteractive) {
+        clack.log.error(
+          'Project has uncommitted or untracked files in non-interactive mode. Commit or stash your changes, or pass --ignore-git-changes to skip this safety check.',
+        );
+        Sentry.setTag('continue-with-dirty-repo', false);
+        await abort();
+      }
+
       const continueWithDirtyRepo = await abortIfCancelled(
         clack.confirm({
           message: 'Do you want to continue anyway?',
@@ -337,6 +366,57 @@ export async function confirmContinueIfPackageVersionNotSupported({
   });
 }
 
+const JS_SDK_V11_MIGRATION_GUIDE_URL =
+  'https://docs.sentry.io/platforms/javascript/migration/v10-to-v11/';
+
+/** Docs guide slugs of the SDKs that have a platform-specific migration guide. */
+const JS_SDK_V11_MIGRATION_GUIDE_SLUGS: Record<string, string> = {
+  '@sentry/angular': 'angular',
+  '@sentry/cloudflare': 'cloudflare',
+  '@sentry/nextjs': 'nextjs',
+  '@sentry/nuxt': 'nuxt',
+  '@sentry/react-router': 'react-router',
+  '@sentry/remix': 'remix',
+  '@sentry/sveltekit': 'sveltekit',
+};
+
+function getSdkV11MigrationGuideUrl(packageName: string): string {
+  const slug = JS_SDK_V11_MIGRATION_GUIDE_SLUGS[packageName];
+
+  return slug
+    ? `https://docs.sentry.io/platforms/javascript/guides/${slug}/migration/v10-to-v11/`
+    : JS_SDK_V11_MIGRATION_GUIDE_URL;
+}
+
+/**
+ * Logs a link to the v10 to v11 migration guide if @param packageName is
+ * already installed at a version below v11. The wizard updates the SDK to v11,
+ * which contains breaking changes the user must apply to their code.
+ */
+export function printSdkV11MigrationGuideIfOutdated(
+  packageName: string,
+  packageJson: PackageDotJson,
+): void {
+  const installedRange = getPackageVersion(packageName, packageJson);
+  const installedVersion =
+    installedRange && validRange(installedRange)
+      ? minVersion(installedRange)
+      : null;
+
+  if (!installedVersion || gte(installedVersion, '11.0.0')) {
+    return;
+  }
+
+  clack.log.warn(
+    `The wizard updates ${chalk.cyan(
+      packageName,
+    )} to version 11, which has ${chalk.bold('breaking changes')}.
+Follow the migration guide to update your code: ${chalk.cyan(
+      getSdkV11MigrationGuideUrl(packageName),
+    )}`,
+  );
+}
+
 type InstallPackageOptions = {
   /** The string that is passed to the package manager CLI as identifier to install (e.g. `@sentry/nextjs`, or `@sentry/nextjs@^8`) */
   packageName: string;
@@ -385,6 +465,16 @@ export async function installPackage({
 
     const pkgManager = packageManager || (await getPackageManager());
 
+    if (pkgManager.name === 'pnpm') {
+      clack.log.info(
+        `If you use pnpm 11, dependency build scripts require explicit approval. If installation fails with ${chalk.cyan(
+          'ERR_PNPM_IGNORED_BUILDS',
+        )}, review the pending packages, run ${chalk.cyan(
+          'pnpm approve-builds',
+        )}, and then rerun the wizard.`,
+      );
+    }
+
     sdkInstallSpinner.start(
       `${alreadyInstalled ? 'Updating' : 'Installing'} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
@@ -412,13 +502,14 @@ export async function installPackage({
           cause: Error | string,
           type: 'spawn_error' | 'process_error',
         ) {
+          const output = [stdout, stderr].filter(Boolean).join('\n');
           // Write a log file so we can better troubleshoot issues
           fs.writeFileSync(
             join(
               process.cwd(),
               `sentry-wizard-installation-error-${Date.now()}.log`,
             ),
-            stderr,
+            output,
             { encoding: 'utf8' },
           );
 
@@ -448,16 +539,26 @@ export async function installPackage({
           installArgs,
           {
             shell: true,
-            // Ignoring `stdout` to prevent certain node + yarn v4 (observed on ubuntu + snap)
+            // Ignoring Yarn `stdout` to prevent certain node + yarn v4 (observed on ubuntu + snap)
             // combinations from crashing here. See #851
-            stdio: ['pipe', 'ignore', 'pipe'],
+            stdio: [
+              'pipe',
+              pkgManager.name === 'yarn' ? 'ignore' : 'pipe',
+              'pipe',
+            ],
           },
         );
 
+        let stdout = '';
         let stderr = '';
 
         // Defining data as unknown to avoid TS and ESLint errors because of `any` type
-        installProcess.stderr.on('data', (data: unknown) => {
+        installProcess.stdout?.on('data', (data: unknown) => {
+          if (data && data.toString && typeof data.toString === 'function') {
+            stdout += data.toString();
+          }
+        });
+        installProcess.stderr?.on('data', (data: unknown) => {
           if (data && data.toString && typeof data.toString === 'function') {
             stderr += data.toString();
           }
@@ -482,7 +583,7 @@ export async function installPackage({
           'Encountered the following error during installation:',
           // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
         )}\n\n${e}\n\n${chalk.dim(
-          "The wizard has created a `sentry-wizard-installation-error-*.log` file. If you think this issue is caused by the Sentry wizard, create an issue on GitHub and include the log file's content:\nhttps://github.com/getsentry/sentry-wizard/issues",
+          "The wizard has created a `sentry-wizard-installation-error-*.log` file. Review it for sensitive information before sharing it. If you think this issue is caused by the Sentry wizard, create an issue on GitHub and include the redacted log file's content:\nhttps://github.com/getsentry/sentry-wizard/issues",
         )}`,
       );
       await abort();
@@ -710,8 +811,10 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
   const gitignorePath = join(process.cwd(), '.gitignore');
 
   try {
-    const gitignoreContent = await fs.promises.readFile(gitignorePath, 'utf8');
-    if (gitignoreContent.split(/\r?\n/).includes(filename)) {
+    const gitignoreContent = fs.existsSync(gitignorePath)
+      ? await fs.promises.readFile(gitignorePath, 'utf8')
+      : '';
+    if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
         `${chalk.bold('.gitignore')} already has ${chalk.bold(
           filename,
@@ -738,21 +841,117 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
 }
 
 /**
- * Helper function to get the list of changed or untracked files for formatting.
- * @returns Space-separated string of file paths, or null if not in git repo or no files changed.
+ * Returns the changed or untracked files for the formatter step, or null if not
+ * in a git repo or nothing changed.
  */
-function getFormatterTargetFiles(): string | null {
+function getFormatterTargetFiles(): string[] | null {
   if (!isInGitRepo({ cwd: undefined })) {
     return null;
   }
 
-  const changedOrUntrackedFiles = getUncommittedOrUntrackedFiles()
-    .map((filename) => {
-      return filename.startsWith('- ') ? filename.slice(2) : filename;
-    })
-    .join(' ');
+  const changedOrUntrackedFiles =
+    getUncommittedOrUntrackedFilePaths().filter(Boolean);
 
   return changedOrUntrackedFiles.length ? changedOrUntrackedFiles : null;
+}
+
+/** Resolves a package's bin entry point from the target project, or null. */
+function resolveFormatterBinary(
+  packageName: string,
+  binName: string,
+): string | null {
+  const requireFromProject = createRequire(join(process.cwd(), 'package.json'));
+
+  const packageJsonCandidates: string[] = [];
+  try {
+    packageJsonCandidates.push(
+      requireFromProject.resolve(`${packageName}/package.json`),
+    );
+  } catch {
+    // Package may not expose package.json via exports; fall through.
+  }
+  packageJsonCandidates.push(
+    join(process.cwd(), 'node_modules', packageName, 'package.json'),
+  );
+
+  for (const packageJsonPath of packageJsonCandidates) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as {
+        bin?: string | Record<string, string>;
+      };
+      const relativeBin =
+        typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.[binName];
+      if (relativeBin) {
+        return join(dirname(packageJsonPath), relativeBin);
+      }
+    } catch {
+      // Try the next candidate.
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Runs a formatter without passing file names through a shell (command
+ * injection) and with a `--` separator (option injection). POSIX runs `npx`
+ * directly; Windows resolves the bin and runs it via Node, since `npx.cmd`
+ * would otherwise need a shell.
+ *
+ * @param packageName The npm package that provides the formatter.
+ * @param binName The bin entry to run from that package (Windows only).
+ * @param subArgs The formatter flags and subcommands.
+ * @param files The file paths to format.
+ * @param options.ignoreExitCode When true, a non-zero exit or unresolved binary resolves instead of rejecting.
+ */
+function runFormatterCommand(
+  packageName: string,
+  binName: string,
+  subArgs: string[],
+  files: string[],
+  { ignoreExitCode }: { ignoreExitCode: boolean },
+): Promise<void> {
+  let command: string;
+  let args: string[];
+
+  if (process.platform === 'win32') {
+    const binPath = resolveFormatterBinary(packageName, binName);
+    if (!binPath) {
+      return ignoreExitCode
+        ? Promise.resolve()
+        : Promise.reject(
+            new Error(`Could not resolve the ${packageName} binary.`),
+          );
+    }
+    command = process.execPath;
+    args = [binPath, ...subArgs, '--', ...files];
+  } else {
+    command = 'npx';
+    args = [packageName, ...subArgs, '--', ...files];
+  }
+
+  return new Promise<void>((resolve, reject) => {
+    const child = childProcess.spawn(command, args, {
+      shell: false,
+      stdio: 'ignore',
+    });
+
+    child.on('error', (err) => {
+      if (ignoreExitCode) {
+        resolve();
+      } else {
+        reject(err);
+      }
+    });
+
+    child.on('close', (code) => {
+      if (code !== 0 && !ignoreExitCode) {
+        reject(new Error(`Formatter exited with code ${code ?? 'null'}.`));
+      } else {
+        resolve();
+      }
+    });
+  });
 }
 
 /**
@@ -805,46 +1004,39 @@ export async function runFormatters(_opts: {
     try {
       // Run Prettier first if installed (handles general formatting)
       if (prettierInstalled) {
-        await new Promise<void>((resolve, reject) => {
-          childProcess.exec(
-            `npx prettier --ignore-unknown --write ${targetFiles}`,
-            (err) => {
-              if (err) {
-                reject(err);
-              } else {
-                resolve();
-              }
-            },
-          );
-        });
+        await runFormatterCommand(
+          'prettier',
+          'prettier',
+          ['--ignore-unknown', '--write'],
+          targetFiles,
+          { ignoreExitCode: false },
+        );
       }
 
       // Run Biome if installed (handles linting + additional formatting)
       if (biomeInstalled) {
         // Format first
-        await new Promise<void>((resolve) => {
-          childProcess.exec(
-            `npx @biomejs/biome format --write ${targetFiles}`,
-            () => {
-              // Ignore errors, just continue
-              resolve();
-            },
-          );
-        });
+        await runFormatterCommand(
+          '@biomejs/biome',
+          'biome',
+          ['format', '--write'],
+          targetFiles,
+          // Ignore errors, just continue
+          { ignoreExitCode: true },
+        );
 
         // Then lint with fixes (using --unsafe for auto-fixable issues)
         // See: https://biomejs.dev/linter/#unsafe-fixes
         // The --unsafe flag applies potentially behavior-changing fixes like removing unused imports.
         // This is acceptable for wizard-generated code which may have fixable issues.
-        await new Promise<void>((resolve) => {
-          childProcess.exec(
-            `npx @biomejs/biome check --write --unsafe ${targetFiles}`,
-            () => {
-              // Ignore errors, Biome exits non-zero if there are remaining issues
-              resolve();
-            },
-          );
-        });
+        await runFormatterCommand(
+          '@biomejs/biome',
+          'biome',
+          ['check', '--write', '--unsafe'],
+          targetFiles,
+          // Ignore errors, Biome exits non-zero if there are remaining issues
+          { ignoreExitCode: true },
+        );
       }
 
       spinner.stop('Formatters have processed your files.');
@@ -862,24 +1054,12 @@ export async function runFormatters(_opts: {
  *
  * @param options.cwd The directory of the project. If undefined, the current process working directory will be used.
  */
-export async function runPrettierIfInstalled(opts: {
+export async function runPrettierIfInstalled(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return traceStep('run-prettier', async () => {
-    if (!isInGitRepo({ cwd: opts.cwd })) {
-      // We only run formatting on changed files. If we're not in a git repo, we can't find
-      // changed files. So let's early-return without showing any formatting-related messages.
-      return;
-    }
-
-    const changedOrUntrackedFiles = getUncommittedOrUntrackedFiles()
-      .map((filename) => {
-        return filename.startsWith('- ') ? filename.slice(2) : filename;
-      })
-      .join(' ');
-
-    if (!changedOrUntrackedFiles.length) {
-      // Likewise, if we can't find changed or untracked files, there's no point in running Prettier.
+    const changedOrUntrackedFiles = getFormatterTargetFiles();
+    if (!changedOrUntrackedFiles) {
       return;
     }
 
@@ -908,18 +1088,13 @@ export async function runPrettierIfInstalled(opts: {
     prettierSpinner.start('Running Prettier on your files.');
 
     try {
-      await new Promise<void>((resolve, reject) => {
-        childProcess.exec(
-          `npx prettier --ignore-unknown --write ${changedOrUntrackedFiles}`,
-          (err) => {
-            if (err) {
-              reject(err);
-            } else {
-              resolve();
-            }
-          },
-        );
-      });
+      await runFormatterCommand(
+        'prettier',
+        'prettier',
+        ['--ignore-unknown', '--write'],
+        changedOrUntrackedFiles,
+        { ignoreExitCode: false },
+      );
     } catch (e) {
       prettierSpinner.stop('Prettier failed to run.');
       clack.log.warn(
@@ -937,24 +1112,12 @@ export async function runPrettierIfInstalled(opts: {
  *
  * @param options.cwd The directory of the project. If undefined, the current process working directory will be used.
  */
-export async function runBiomeIfInstalled(opts: {
+export async function runBiomeIfInstalled(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return traceStep('run-biome', async () => {
-    if (!isInGitRepo({ cwd: opts.cwd })) {
-      // We only run formatting on changed files. If we're not in a git repo, we can't find
-      // changed files. So let's early-return without showing any formatting-related messages.
-      return;
-    }
-
-    const changedOrUntrackedFiles = getUncommittedOrUntrackedFiles()
-      .map((filename) => {
-        return filename.startsWith('- ') ? filename.slice(2) : filename;
-      })
-      .join(' ');
-
-    if (!changedOrUntrackedFiles.length) {
-      // Likewise, if we can't find changed or untracked files, there's no point in running Biome.
+    const changedOrUntrackedFiles = getFormatterTargetFiles();
+    if (!changedOrUntrackedFiles) {
       return;
     }
 
@@ -986,25 +1149,23 @@ export async function runBiomeIfInstalled(opts: {
       // Use biome format --write for formatting (always succeeds if it can format)
       // Then biome check --write for lint fixes
       // We ignore exit codes because Biome exits non-zero if there are unfixable issues
-      await new Promise<void>((resolve) => {
-        childProcess.exec(
-          `npx @biomejs/biome format --write ${changedOrUntrackedFiles}`,
-          () => {
-            // Ignore errors, just continue
-            resolve();
-          },
-        );
-      });
+      await runFormatterCommand(
+        '@biomejs/biome',
+        'biome',
+        ['format', '--write'],
+        changedOrUntrackedFiles,
+        // Ignore errors, just continue
+        { ignoreExitCode: true },
+      );
 
-      await new Promise<void>((resolve) => {
-        childProcess.exec(
-          `npx @biomejs/biome check --write --unsafe ${changedOrUntrackedFiles}`,
-          () => {
-            // Ignore errors, Biome exits non-zero if there are remaining issues
-            resolve();
-          },
-        );
-      });
+      await runFormatterCommand(
+        '@biomejs/biome',
+        'biome',
+        ['check', '--write', '--unsafe'],
+        changedOrUntrackedFiles,
+        // Ignore errors, Biome exits non-zero if there are remaining issues
+        { ignoreExitCode: true },
+      );
     } catch (e) {
       biomeSpinner.stop('Biome encountered an issue.');
       clack.log.warn(

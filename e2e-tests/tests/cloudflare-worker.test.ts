@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Integration } from '../../lib/Constants';
 import {
   checkFileContents,
+  checkFileDoesNotContain,
   checkIfBuilds,
+  checkIfRunsOnDevMode,
   checkPackageJson,
   createIsolatedTestEnv,
   getWizardCommand,
@@ -40,9 +42,9 @@ describe('cloudflare-worker', () => {
         whenAsked('Do you want to enable Tracing', {
           timeout: 90_000, // package installation can take a while in CI
         }).respondWith(KEYS.ENTER);
-        whenAsked('Do you want to enable Logs', {
-          timeout: 90_000, // package installation can take a while in CI
-        }).respondWith(KEYS.ENTER);
+        whenAsked(
+          'Do you want to reduce this to avoid sending personally identifiable information',
+        ).respondWith(KEYS.ENTER); // No
       })
       .whenAsked(
         'Optionally add a project-scoped MCP server configuration for the Sentry MCP?',
@@ -70,14 +72,19 @@ describe('cloudflare-worker', () => {
     await checkIfBuilds(projectDir);
   });
 
+  it('runs on dev mode correctly', async () => {
+    await checkIfRunsOnDevMode(projectDir, 'Ready on');
+  });
+
   it('wrangler.jsonc file contains Sentry configuration', () => {
     checkFileContents(`${projectDir}/wrangler.jsonc`, [
       `"compatibility_date": "${expectedCompatibilityDate}"`,
       '"global_fetch_strictly_public"',
-      '"nodejs_als"',
+      '"nodejs_compat"',
       '"version_metadata": {',
       '"binding": "CF_VERSION_METADATA"',
     ]);
+    checkFileDoesNotContain(`${projectDir}/wrangler.jsonc`, ['"nodejs_als"']);
   });
 
   it('modifies the worker file to include Sentry initialization', () => {
@@ -86,7 +93,6 @@ describe('cloudflare-worker', () => {
       'export default Sentry.withSentry(env => ({',
       'dsn: "https://public@dsn.ingest.sentry.io/1337",',
       'tracesSampleRate: 1',
-      'enableLogs: true',
     ]);
   });
 });

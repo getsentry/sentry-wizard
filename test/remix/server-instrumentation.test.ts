@@ -3,11 +3,14 @@ import { generateServerInstrumentationFile } from '../../src/remix/sdk-setup';
 
 describe('generateServerInstrumentationFile', () => {
   it('should generate server instrumentation file', () => {
-    const result = generateServerInstrumentationFile('https://sentry.io/123', {
-      performance: true,
-      replay: true,
-      logs: true,
-    });
+    const result = generateServerInstrumentationFile(
+      'https://sentry.io/123',
+      {
+        performance: true,
+        replay: true,
+      },
+      false,
+    );
 
     expect(result.instrumentationFileMod.generate().code)
       .toMatchInlineSnapshot(`
@@ -15,18 +18,20 @@ describe('generateServerInstrumentationFile', () => {
 
       Sentry.init({
           dsn: "https://sentry.io/123",
-          tracesSampleRate: 1,
-          enableLogs: true
+          tracesSampleRate: 1
       })"
     `);
   });
 
   it('should generate server instrumentation file when performance is disabled', () => {
-    const result = generateServerInstrumentationFile('https://sentry.io/123', {
-      performance: false,
-      replay: true,
-      logs: false,
-    });
+    const result = generateServerInstrumentationFile(
+      'https://sentry.io/123',
+      {
+        performance: false,
+        replay: true,
+      },
+      false,
+    );
 
     expect(result.instrumentationFileMod.generate().code)
       .toMatchInlineSnapshot(`
@@ -38,40 +43,37 @@ describe('generateServerInstrumentationFile', () => {
     `);
   });
 
-  it('should generate server instrumentation file with only logs enabled', () => {
-    const result = generateServerInstrumentationFile('https://sentry.io/123', {
-      performance: false,
-      replay: false,
-      logs: true,
-    });
+  it('should add the dataCollection preset when reduced data collection is requested', () => {
+    const result = generateServerInstrumentationFile(
+      'https://sentry.io/123',
+      {
+        performance: true,
+        replay: true,
+      },
+      true,
+    );
 
     expect(result.instrumentationFileMod.generate().code)
       .toMatchInlineSnapshot(`
-      "import * as Sentry from "@sentry/remix";
+        "import * as Sentry from "@sentry/remix";
 
-      Sentry.init({
-          dsn: "https://sentry.io/123",
-          enableLogs: true
-      })"
-    `);
-  });
-
-  it('should generate server instrumentation file with performance and logs enabled', () => {
-    const result = generateServerInstrumentationFile('https://sentry.io/123', {
-      performance: true,
-      replay: false,
-      logs: true,
-    });
-
-    expect(result.instrumentationFileMod.generate().code)
-      .toMatchInlineSnapshot(`
-      "import * as Sentry from "@sentry/remix";
-
-      Sentry.init({
-          dsn: "https://sentry.io/123",
-          tracesSampleRate: 1,
-          enableLogs: true
-      })"
-    `);
+        Sentry.init({
+            dsn: "https://sentry.io/123",
+            tracesSampleRate: 1,
+            // Turns off collection of data that could identify users. Adjust per category:
+            // https://docs.sentry.io/platforms/javascript/configuration/options/#dataCollection
+            dataCollection: {
+              userInfo: false,
+              graphQL: { document: false, variables: false },
+              genAI: { inputs: false, outputs: false },
+              databaseQueryData: false,
+              queues: false,
+              httpBodies: [],
+              httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+              cookies: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+              urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+            },
+        })"
+      `);
   });
 });

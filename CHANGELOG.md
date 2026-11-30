@@ -2,12 +2,139 @@
 
 ## Unreleased
 
+- fix(apple): Run `xcodebuild` without a shell when reading Xcode build settings ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
+- fix(react-native): Run `pod install` without a shell ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
+- fix: Make sure the auth token files the wizard writes are in `.gitignore`, and create `.gitignore` when it is missing ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
+- fix(apple): Support the Sentry CLI v4 (`sentry`) in the iOS and Apple Snapshots wizards, falling back to `sentry-cli` ([#1403](https://github.com/getsentry/sentry-wizard/pull/1403))
+- fix(react-native): Do not change the Podfile or run `pod install` when the iOS project uses Swift Package Manager ([#1386](https://github.com/getsentry/sentry-wizard/pull/1386))
+- fix(nextjs): Treat an existing `next.config.js` as ESM when `package.json` has `"type": "module"`, instead of appending CommonJS code to it ([#1400](https://github.com/getsentry/sentry-wizard/pull/1400))
+
+## 9.1.0
+
+- feat(sourcemaps): Import the Vite, webpack, Rollup and esbuild plugins from the installed SDK (`@sentry/node`, `@sentry/nestjs`, `@sentry/aws-serverless`) on v11, or install `@sentry/bundler-plugins` as a dev dependency and import from `@sentry/bundler-plugins/<bundler>` ([#1382](https://github.com/getsentry/sentry-wizard/pull/1382))
+
+## 9.0.0
+
+This Release raises the minimum supported Node version to Node 20.19.0. Older versions may continue to work but are no longer supported.
+
+- chore(deps): Upgrade Vitest to v4 to remove vulnerable tinypool, use Node.js 24 for development, and test on Node.js 20.19, 22, and 24 ([#1369](https://github.com/getsentry/sentry-wizard/pull/1369)).
+- fix(flutter): Support SDK v10 by removing obsolete Logs and Profiling setup ([#1370](https://github.com/getsentry/sentry-wizard/pull/1370)).
+
+## 8.0.1
+
+- fix(sourcemaps): Safely quote arguments in generated Wrangler source map upload scripts ([#1364](https://github.com/getsentry/sentry-wizard/pull/1364)).
+
+## 8.0.0
+
+### Breaking Changes
+
+- feat(js)!: Install SDK version `^11` in the angular, cloudflare, nextjs, nuxt, react-router, remix and sveltekit wizards ([#1344](https://github.com/getsentry/sentry-wizard/pull/1344))
+
+  The wizards now install v11 of the JavaScript SDKs. If a version below v11 is already installed, the wizard prints a link to the [v10 to v11 migration guide](https://docs.sentry.io/platforms/javascript/migration/v10-to-v11/).
+- ref(nuxt)!: Remove `--import` guidance and outdated prompts for v11 ([#1347](https://github.com/getsentry/sentry-wizard/pull/1347))
+
+### Other Changes
+
+- feat(nextjs): Import `withSentryConfig` from `@sentry/nextjs/config` and warn on Next.js < 14 ([#1346](https://github.com/getsentry/sentry-wizard/pull/1346))
+- fix(nextjs): Use `connection()` instead of `force-dynamic` in the example API route on Next.js 15+ so it builds with `cacheComponents` ([#1346](https://github.com/getsentry/sentry-wizard/pull/1346))
+- feat(react-router): Import `sentryReactRouter` and `sentryOnBuildEnd` from `@sentry/react-router/vite` on SDK v11, use session profiling options, warn on React Router < 7.15 ([#1352](https://github.com/getsentry/sentry-wizard/pull/1352))
+- feat(sveltekit): Import `sentrySvelteKit` from `@sentry/sveltekit/vite` on SDK v11 and write `sentryUrl` for self-hosted ([#1348](https://github.com/getsentry/sentry-wizard/pull/1348))
+- feat(cloudflare): Write `nodejs_compat` instead of `nodejs_als` to the wrangler config and drop a stale `nodejs_als` ([#1353](https://github.com/getsentry/sentry-wizard/pull/1353))
+- feat(js): Warn when the wizard runs on a Node.js version that SDK v11 does not support ([#1354](https://github.com/getsentry/sentry-wizard/pull/1354))
+- feat(js): Add shared dataCollection prompt and preset (v11 only) ([#1358](https://github.com/getsentry/sentry-wizard/pull/1358))
+- feat(js): Offer `dataCollection` setup step SDK v11 that writes a PII-reducing preset into `Sentry.init` ([#1359](https://github.com/getsentry/sentry-wizard/pull/1359))
+- fix(sourcemaps): Treat prerelease SDK versions as up to date ([#1345](https://github.com/getsentry/sentry-wizard/pull/1345))
+
+## 7.0.3
+
+- ref(js): Remove Logs opt-in from JS wizards ([#1329](https://github.com/getsentry/sentry-wizard/pull/1329))
+
+## 7.0.2
+
 ### Fixes
 
-- fix(remix): Use `npx @sentry/remix --upload-sourcemaps` instead of `sentry-upload-sourcemaps` to avoid global bin collisions
+- fix(all): Improve handling of changed file names when running formatters (Prettier/Biome) so paths containing spaces or unusual characters are processed reliably.
+
+## 7.0.1
+
+### Internal Changes
+
+#### Deps
+
+- Bump nuxt from 3.21.7 to 3.21.10 in nuxt-4 e2e fixture by @Lms24 in [#1326](https://github.com/getsentry/sentry-wizard/pull/1326)
+- Bump nuxt from 3.21.7 to 3.21.10 in /e2e-tests/test-applications/nuxt-3-test-app by @dependabot in [#1324](https://github.com/getsentry/sentry-wizard/pull/1324)
+- Bump transitive dependencies by @Lms24 in [#1323](https://github.com/getsentry/sentry-wizard/pull/1323)
+
+#### Other
+
+- (dev-deps) Bump transitive deps in pnpm-workspace e2e fixture by @Lms24 in [#1325](https://github.com/getsentry/sentry-wizard/pull/1325)
+
+## 7.0.0
+
+### Breaking Changes
+
+- (apple) Remove CocoaPods as an installation option by @philprime in [#1299](https://github.com/getsentry/sentry-wizard/pull/1299)
 
 ### Features
 
+#### React Native
+
+- Prompt for logs first by @sentry-junior in [#1308](https://github.com/getsentry/sentry-wizard/pull/1308)
+- Explain structured logs in setup prompt by @sentry-junior in [#1309](https://github.com/getsentry/sentry-wizard/pull/1309)
+
+### Bug Fixes
+
+#### React Native
+
+- Add `use_modular_headers!` to iOS Podfile for Swift RNSentry pod by @antonis in [#1311](https://github.com/getsentry/sentry-wizard/pull/1311)
+- Use User Feedback Widget terminology by @sentry-junior in [#1310](https://github.com/getsentry/sentry-wizard/pull/1310)
+
+#### Other
+
+- (pnpm) Surface package manager errors and provide pnpm 11 build approval guidance by @s1gr1d in [#1318](https://github.com/getsentry/sentry-wizard/pull/1318)
+
+### Internal Changes
+
+#### Deps
+
+- More vite and vitest bumps by @Lms24 in [#1322](https://github.com/getsentry/sentry-wizard/pull/1322)
+- Bump vite@6 and vitest@3 to latest respective version by @Lms24 in [#1321](https://github.com/getsentry/sentry-wizard/pull/1321)
+- Bump picomatch from 4.0.2 to 4.0.4 in /e2e-tests/test-applications/cloudflare-wrangler-sourcemaps-test-app by @dependabot in [#1246](https://github.com/getsentry/sentry-wizard/pull/1246)
+- Bump devalue from 5.6.3 to 5.8.1 in /e2e-tests/test-applications/cloudflare-wrangler-sourcemaps-test-app by @dependabot in [#1272](https://github.com/getsentry/sentry-wizard/pull/1272)
+- Bump nuxt from 3.19.0 to 3.21.7 in /e2e-tests/test-applications/nuxt-3-test-app by @dependabot in [#1291](https://github.com/getsentry/sentry-wizard/pull/1291)
+- Bump nuxt from 3.19.0 to 3.21.7 in /e2e-tests/test-applications/nuxt-4-test-app by @dependabot in [#1290](https://github.com/getsentry/sentry-wizard/pull/1290)
+- Bump lodash from 4.17.23 to 4.18.1 by @dependabot in [#1254](https://github.com/getsentry/sentry-wizard/pull/1254)
+- Bump flatted from 3.3.3 to 3.4.4 by @dependabot in [#1241](https://github.com/getsentry/sentry-wizard/pull/1241)
+- Bump yauzl from 3.2.0 to 3.4.0 by @dependabot in [#1239](https://github.com/getsentry/sentry-wizard/pull/1239)
+- Bump axios from 1.15.2 to 1.18.0 by @dependabot in [#1307](https://github.com/getsentry/sentry-wizard/pull/1307)
+- Bump next from 15.5.18 to 15.5.21 in /e2e-tests/test-applications/nextjs-15-test-app by @dependabot in [#1313](https://github.com/getsentry/sentry-wizard/pull/1313)
+- Bump next from 16.2.6 to 16.2.11 in /e2e-tests/test-applications/nextjs-16-test-app by @dependabot in [#1315](https://github.com/getsentry/sentry-wizard/pull/1315)
+- Bump postcss from 8.5.3 to 8.5.25 in /e2e-tests/test-applications/cloudflare-wrangler-sourcemaps-test-app by @dependabot in [#1319](https://github.com/getsentry/sentry-wizard/pull/1319)
+- Bump postcss from 8.5.14 to 8.5.25 by @dependabot in [#1320](https://github.com/getsentry/sentry-wizard/pull/1320)
+- Bump js-yaml from 4.1.1 to 4.3.0 by @dependabot in [#1314](https://github.com/getsentry/sentry-wizard/pull/1314)
+
+#### Deps Dev
+
+- Bump vite from 7.3.2 to 7.3.5 in /e2e-tests/test-applications/pnpm-workspace-test-app/packages/sveltekit by @dependabot in [#1289](https://github.com/getsentry/sentry-wizard/pull/1289)
+- Bump vite from 6.4.2 to 6.4.3 by @dependabot in [#1302](https://github.com/getsentry/sentry-wizard/pull/1302)
+
+#### Other
+
+- (react-router) Install SDK package with version @^10 by @msonnb in [#1303](https://github.com/getsentry/sentry-wizard/pull/1303)
+
+## 6.13.0
+
+### Fixes
+
+- fix(remix): Use `npx @sentry/remix --upload-sourcemaps` instead of `sentry-upload-sourcemaps` to avoid global bin collisions
+- fix(all): Update `userInfo` data collection to be opt-out by default — generated code now shows `// dataCollection: { userInfo: false }` commented out instead of `dataCollection: { userInfo: true }`
+- fix(all): Update `dataCollection` opt-out hint to include `httpBodies`
+- fix(all): Use an empty `dataCollection` object in generated snippets instead of fully commenting it out
+
+### Features
+
+- feat(apple): Add Apple Snapshots wizard for SnapshotPreviews Xcode setup
+- feat(react-router): Use the stabilized instrumentation API (`createSentryServerInstrumentation` + `reactRouterTracingIntegration().clientInstrumentation`) instead of the experimental `useInstrumentationAPI` flag
 - feat(react-router): Use `sentryOnError` on `HydratedRouter` instead of mutating `root.tsx` ErrorBoundary
 
 ## 6.12.0

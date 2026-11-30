@@ -269,11 +269,11 @@ export default nextConfig;`;
       const withSentryConfigMatches = newCode.match(/withSentryConfig\s*\(/g);
       expect(withSentryConfigMatches).toHaveLength(1);
 
-      expect(newCode).toMatchInlineSnapshot(`
-        "const nextConfig = {};
+      // Not an inline snapshot: interpolating a shared constant defeats
+      // vitest's indentation detection for inline snapshots.
+      expect(newCode).toBe(`const nextConfig = {};
 
-        export default withSentryConfig(nextConfig, ${sentryOptionsSnapshot});"
-      `);
+export default withSentryConfig(nextConfig, ${sentryOptionsSnapshot});`);
     });
 
     it('should handle withSentryConfig(nextConfig) without options using AST', () => {
@@ -323,7 +323,7 @@ export default nextConfig;`);
 
 const sentryOptionsSnapshot = `{
   // For all available options, see:
-  // https://www.npmjs.com/package/@sentry/webpack-plugin#options
+  // https://docs.sentry.io/platforms/javascript/guides/nextjs/sourcemaps/uploading/bundler-plugin-options/
 
   org: "test-org",
 

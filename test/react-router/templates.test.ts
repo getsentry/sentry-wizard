@@ -30,6 +30,7 @@ import {
   getManualServerEntryContent,
   getManualServerInstrumentContent,
   getManualReactRouterConfigContent,
+  getManualViteConfigContent,
 } from '../../src/react-router/templates';
 
 describe('React Router Templates', () => {
@@ -79,7 +80,7 @@ describe('React Router Templates', () => {
         dsn,
         true,
         true,
-        true,
+        false,
         false,
         true,
       );
@@ -88,10 +89,9 @@ describe('React Router Templates', () => {
         "+ import * as Sentry from '@sentry/react-router'",
       );
       expect(result).toContain(`dsn: "${dsn}"`);
-      expect(result).toContain('sendDefaultPii: true');
+      expect(result).toContain('// httpBodies: [],');
       expect(result).toContain('Sentry.reactRouterTracingIntegration()');
       expect(result).toContain('Sentry.replayIntegration()');
-      expect(result).toContain('enableLogs: true');
       expect(result).toContain('tracesSampleRate: 1.0');
       expect(result).toContain('replaysSessionSampleRate: 0.1');
       expect(result).toContain('replaysOnErrorSampleRate: 1.0');
@@ -102,7 +102,7 @@ describe('React Router Templates', () => {
     it('should not include onError when useOnError is false', () => {
       const dsn = 'https://test.sentry.io/123';
 
-      const result = getManualClientEntryContent(dsn, true, true, true);
+      const result = getManualClientEntryContent(dsn, true, true, false);
 
       expect(result).not.toContain('onError={Sentry.sentryOnError}');
     });
@@ -111,20 +111,18 @@ describe('React Router Templates', () => {
       const dsn = 'https://test.sentry.io/123';
       const enableTracing = false;
       const enableReplay = true;
-      const enableLogs = false;
 
       const result = getManualClientEntryContent(
         dsn,
         enableTracing,
         enableReplay,
-        enableLogs,
+        false,
       );
 
       expect(result).toContain(`dsn: "${dsn}"`);
       expect(result).toContain('tracesSampleRate: 0');
       expect(result).not.toContain('Sentry.reactRouterTracingIntegration()');
       expect(result).toContain('Sentry.replayIntegration()');
-      expect(result).not.toContain('enableLogs: true');
       expect(result).not.toContain('tracePropagationTargets');
     });
 
@@ -132,20 +130,18 @@ describe('React Router Templates', () => {
       const dsn = 'https://test.sentry.io/123';
       const enableTracing = true;
       const enableReplay = false;
-      const enableLogs = true;
 
       const result = getManualClientEntryContent(
         dsn,
         enableTracing,
         enableReplay,
-        enableLogs,
+        false,
       );
 
       expect(result).toContain(`dsn: "${dsn}"`);
       expect(result).toContain('tracesSampleRate: 1.0');
       expect(result).toContain('Sentry.reactRouterTracingIntegration()');
       expect(result).not.toContain('Sentry.replayIntegration()');
-      expect(result).toContain('enableLogs: true');
       expect(result).not.toContain('replaysSessionSampleRate');
       expect(result).not.toContain('replaysOnErrorSampleRate');
     });
@@ -154,21 +150,46 @@ describe('React Router Templates', () => {
       const dsn = 'https://test.sentry.io/123';
       const enableTracing = false;
       const enableReplay = false;
-      const enableLogs = false;
 
       const result = getManualClientEntryContent(
         dsn,
         enableTracing,
         enableReplay,
-        enableLogs,
+        false,
       );
 
       expect(result).toContain(`dsn: "${dsn}"`);
       expect(result).toContain('tracesSampleRate: 0');
       expect(result).not.toContain('Sentry.reactRouterTracingIntegration()');
       expect(result).not.toContain('Sentry.replayIntegration()');
-      expect(result).not.toContain('enableLogs: true');
       expect(result).toContain('integrations: [');
+    });
+
+    it('should write the dataCollection preset when reduceDataCollection is true', () => {
+      const dsn = 'https://test.sentry.io/123';
+
+      const result = getManualClientEntryContent(dsn, true, true, true);
+
+      expect(result).toContain('userInfo: false,');
+      expect(result).toContain(
+        'httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] }',
+      );
+      expect(result).not.toContain('// userInfo: false,');
+      expect(result).not.toContain(
+        'uncomment the lines below. For more info visit:',
+      );
+    });
+
+    it('should write the dataCollection preset with the instrumentation API', () => {
+      const dsn = 'https://test.sentry.io/123';
+
+      const result = getManualClientEntryContent(dsn, true, true, true, true);
+
+      expect(result).toContain('userInfo: false,');
+      expect(result).toContain(
+        'httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] }',
+      );
+      expect(result).not.toContain('// userInfo: false,');
     });
 
     describe('Instrumentation API', () => {
@@ -185,12 +206,12 @@ describe('React Router Templates', () => {
         );
 
         expect(result).toContain(
-          'const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });',
+          'const tracing = Sentry.reactRouterTracingIntegration();',
         );
         expect(result).toContain('integrations: [');
         expect(result).toContain('tracing');
         expect(result).toContain(
-          'unstable_instrumentations={[tracing.clientInstrumentation]}',
+          'instrumentations={[tracing.clientInstrumentation]}',
         );
         expect(result).toContain('onError={Sentry.sentryOnError}');
       });
@@ -208,12 +229,12 @@ describe('React Router Templates', () => {
         );
 
         expect(result).toContain(
-          'const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });',
+          'const tracing = Sentry.reactRouterTracingIntegration();',
         );
         expect(result).toContain('tracing');
         expect(result).toContain('Sentry.replayIntegration()');
         expect(result).toContain(
-          'unstable_instrumentations={[tracing.clientInstrumentation]}',
+          'instrumentations={[tracing.clientInstrumentation]}',
         );
         expect(result).toContain('onError={Sentry.sentryOnError}');
       });
@@ -230,11 +251,9 @@ describe('React Router Templates', () => {
           true,
         );
 
-        expect(result).not.toContain(
-          'const tracing = Sentry.reactRouterTracingIntegration({ useInstrumentationAPI: true });',
-        );
+        expect(result).not.toContain('const tracing');
         expect(result).toContain('Sentry.reactRouterTracingIntegration()');
-        expect(result).not.toContain('unstable_instrumentations');
+        expect(result).not.toContain('instrumentations');
         expect(result).toContain('onError={Sentry.sentryOnError}');
       });
     });
@@ -262,24 +281,24 @@ describe('React Router Templates', () => {
     });
 
     describe('Instrumentation API', () => {
-      it('should generate server entry with unstable_instrumentations when useInstrumentationAPI is true', () => {
+      it('should generate server entry with instrumentations when useInstrumentationAPI is true', () => {
         const result = getManualServerEntryContent(true);
 
         expect(result).toContain(
           "+ import * as Sentry from '@sentry/react-router'",
         );
         expect(result).toContain(
-          'export const unstable_instrumentations = [Sentry.createSentryServerInstrumentation()];',
+          'export const instrumentations = [Sentry.createSentryServerInstrumentation()];',
         );
         expect(result).toContain(
           'Enable automatic server-side instrumentation for loaders, actions, middleware',
         );
       });
 
-      it('should not include unstable_instrumentations when useInstrumentationAPI is false', () => {
+      it('should not include instrumentations when useInstrumentationAPI is false', () => {
         const result = getManualServerEntryContent(false);
 
-        expect(result).not.toContain('unstable_instrumentations');
+        expect(result).not.toContain('instrumentations');
         expect(result).not.toContain('createSentryServerInstrumentation');
       });
     });
@@ -290,13 +309,12 @@ describe('React Router Templates', () => {
       const dsn = 'https://test.sentry.io/123';
       const enableTracing = true;
       const enableProfiling = true;
-      const enableLogs = true;
 
       const result = getManualServerInstrumentContent(
         dsn,
         enableTracing,
         enableProfiling,
-        enableLogs,
+        false,
       );
 
       expect(result).toContain(
@@ -306,13 +324,13 @@ describe('React Router Templates', () => {
         "import { nodeProfilingIntegration } from '@sentry/profiling-node'",
       );
       expect(result).toContain(`dsn: "${dsn}"`);
-      expect(result).toContain('sendDefaultPii: true');
-      expect(result).toContain('enableLogs: true');
+      expect(result).toContain('// httpBodies: [],');
       expect(result).toContain('integrations: [nodeProfilingIntegration()]');
       expect(result).toContain('tracesSampleRate: 1.0');
-      expect(result).toContain('profilesSampleRate: 1.0');
-      expect(result).toContain('Capture 100% of the transactions');
-      expect(result).toContain('profile every transaction');
+      expect(result).toContain('profileSessionSampleRate: 1.0');
+      expect(result).toContain('profileLifecycle: "trace"');
+      expect(result).not.toContain('profilesSampleRate');
+      expect(result).toContain('Capture 100% of the traces');
     });
 
     it('should generate server instrumentation with tracing disabled', () => {
@@ -324,37 +342,52 @@ describe('React Router Templates', () => {
         dsn,
         enableTracing,
         enableProfiling,
+        false,
       );
 
       expect(result).toContain(`dsn: "${dsn}"`);
       expect(result).toContain('tracesSampleRate: 0');
       expect(result).not.toContain('nodeProfilingIntegration');
-      expect(result).not.toContain('profilesSampleRate');
+      expect(result).not.toContain('profileSessionSampleRate');
+      expect(result).not.toContain('profileLifecycle');
       expect(result).not.toContain(
         'integrations: [nodeProfilingIntegration()]',
       );
-      // When logs are not enabled, enableLogs should not appear
-      expect(result).not.toContain('enableLogs: true');
     });
 
     it('should generate server instrumentation with profiling disabled but tracing enabled', () => {
       const dsn = 'https://test.sentry.io/123';
       const enableTracing = true;
       const enableProfiling = false;
-      const enableLogs = false;
 
       const result = getManualServerInstrumentContent(
         dsn,
         enableTracing,
         enableProfiling,
-        enableLogs,
+        false,
       );
 
       expect(result).toContain(`dsn: "${dsn}"`);
       expect(result).toContain('tracesSampleRate: 1.0');
       expect(result).not.toContain('nodeProfilingIntegration');
-      expect(result).not.toContain('profilesSampleRate');
+      expect(result).not.toContain('profileSessionSampleRate');
+      expect(result).not.toContain('profileLifecycle');
       expect(result).not.toContain('integrations:');
+    });
+
+    it('should write the dataCollection preset when reduceDataCollection is true', () => {
+      const dsn = 'https://test.sentry.io/123';
+
+      const result = getManualServerInstrumentContent(dsn, true, false, true);
+
+      expect(result).toContain('userInfo: false,');
+      expect(result).toContain(
+        'httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] }',
+      );
+      expect(result).not.toContain('// userInfo: false,');
+      expect(result).not.toContain(
+        'uncomment the lines below. For more info visit:',
+      );
     });
 
     it('should handle special characters in DSN', () => {
@@ -366,6 +399,7 @@ describe('React Router Templates', () => {
         dsn,
         enableTracing,
         enableProfiling,
+        false,
       );
 
       expect(result).toContain(`dsn: "${dsn}"`);
@@ -401,6 +435,39 @@ describe('React Router Templates', () => {
 
       expect(result).toContain('import type { Config }');
       expect(result).toContain('} satisfies Config;');
+    });
+
+    it('imports sentryOnBuildEnd from the given path', () => {
+      const ts = getManualReactRouterConfigContent(
+        true,
+        '@sentry/react-router/vite',
+      );
+      const js = getManualReactRouterConfigContent(
+        false,
+        '@sentry/react-router/vite',
+      );
+
+      expect(ts).toContain(
+        "import { sentryOnBuildEnd } from '@sentry/react-router/vite';",
+      );
+      expect(js).toContain(
+        "import { sentryOnBuildEnd } from '@sentry/react-router/vite';",
+      );
+    });
+  });
+
+  describe('getManualViteConfigContent', () => {
+    it('imports sentryReactRouter from the given path and keeps the package in optimizeDeps.exclude', () => {
+      const result = getManualViteConfigContent(
+        'my-org',
+        'my-project',
+        '@sentry/react-router/vite',
+      );
+
+      expect(result).toContain(
+        "import { sentryReactRouter } from '@sentry/react-router/vite';",
+      );
+      expect(result).toContain("exclude: ['@sentry/react-router']");
     });
   });
 });

@@ -14,13 +14,19 @@ import {
   isUsingTypeScript,
   printWelcome,
   installPackage,
+  printSdkV11MigrationGuideIfOutdated,
   addDotEnvSentryBuildPluginFile,
   showCopyPasteInstructions,
   makeCodeSnippet,
   runPrettierIfInstalled,
 } from '../utils/clack';
 import { offerProjectScopedMcpConfig } from '../utils/clack/mcp-config';
-import { hasPackageInstalled } from '../utils/package-json';
+import { getPackageVersion, hasPackageInstalled } from '../utils/package-json';
+import {
+  MIN_REACT_ROUTER_VERSION_FOR_SDK_V11,
+  SENTRY_REACT_ROUTER_SDK_RANGE,
+  getSentryReactRouterVitePluginImportPath,
+} from './sdk-version';
 import { debug } from '../utils/debug';
 import { createExamplePage } from './sdk-example';
 import {
@@ -44,6 +50,11 @@ import {
   getManualViteConfigContent,
 } from './templates';
 import { abortIfSpotlightNotSupported } from '../utils/abort-if-sportlight-not-supported';
+import {
+  askShouldReduceDataCollection,
+  sdkSupportsDataCollection,
+} from '../utils/data-collection';
+import { warnIfNodeVersionUnsupportedBySdkV11 } from '../utils/node-version';
 
 export async function runReactRouterWizard(
   options: WizardOptions,
@@ -84,6 +95,8 @@ async function runReactRouterWizardWithTelemetry(
     return;
   }
 
+  warnIfNodeVersionUnsupportedBySdkV11();
+
   await confirmContinueIfNoOrDirtyGitRepo({
     ignoreGitChanges: options.ignoreGitChanges,
     cwd: undefined,
@@ -105,10 +118,41 @@ async function runReactRouterWizardWithTelemetry(
 
   const { selectedProject, authToken, selfHosted, sentryUrl } = projectData;
 
+  printSdkV11MigrationGuideIfOutdated('@sentry/react-router', packageJson);
+
   await installPackage({
-    packageName: '@sentry/react-router',
+    packageName: `@sentry/react-router@${SENTRY_REACT_ROUTER_SDK_RANGE}`,
+    packageNameDisplayLabel: '@sentry/react-router',
     alreadyInstalled: sentryAlreadyInstalled,
   });
+
+  // The install may have been skipped (user declined the update prompt), so
+  // re-read package.json to learn which SDK major is actually installed.
+  const installedSdkVersion = getPackageVersion(
+    '@sentry/react-router',
+    await getPackageDotJson(),
+  );
+  const vitePluginImportPath =
+    getSentryReactRouterVitePluginImportPath(installedSdkVersion);
+
+  // From v11 on, the SDK collects rich context by default, so offer to
+  // reduce collection of data that can identify users.
+  const reduceDataCollection =
+    sdkSupportsDataCollection(
+      installedSdkVersion,
+      SENTRY_REACT_ROUTER_SDK_RANGE,
+    ) && (await askShouldReduceDataCollection());
+
+  if (!supportsInstrumentationAPI(packageJson)) {
+    clack.log.warn(
+      `${chalk.yellow(
+        `Version 11 of the Sentry React Router SDK requires React Router ${MIN_REACT_ROUTER_VERSION_FOR_SDK_V11} or newer, but this project uses ${chalk.bold(
+          `react-router@${getReactRouterVersion(packageJson) ?? 'unknown'}`,
+        )}.`,
+      )}
+The wizard will continue, but you may need to upgrade React Router before moving to SDK v11.`,
+    );
+  }
 
   const featureSelection = await featureSelectionPrompt([
     {
@@ -124,13 +168,6 @@ async function runReactRouterWizardWithTelemetry(
         'Session Replay',
       )} to get a video-like reproduction of errors during a user session?`,
       enabledHint: 'recommended, but increases bundle size',
-    },
-    {
-      id: 'logs',
-      prompt: `Do you want to enable ${chalk.bold(
-        'Logs',
-      )} to send your application logs to Sentry?`,
-      enabledHint: 'recommended',
     },
     {
       id: 'profiling',
@@ -163,7 +200,8 @@ async function runReactRouterWizardWithTelemetry(
     );
 
     await installPackage({
-      packageName: '@sentry/profiling-node',
+      packageName: `@sentry/profiling-node@${SENTRY_REACT_ROUTER_SDK_RANGE}`,
+      packageNameDisplayLabel: '@sentry/profiling-node',
       alreadyInstalled: profilingAlreadyInstalled,
     });
   }
@@ -190,7 +228,7 @@ Please create your entry files manually using React Router v7 commands.`);
     const detectedVersion = getReactRouterVersion(packageJson) ?? 'unknown';
     clack.log.warn(
       `The Instrumentation API requires React Router ${chalk.cyan(
-        '>=7.9.5',
+        '>=7.15.0',
       )} (detected ${chalk.cyan(
         detectedVersion,
       )}). Your version does not meet this requirement.\n` +
@@ -231,8 +269,8 @@ Please create your entry files manually using React Router v7 commands.`);
         selectedProject.keys[0].dsn.public,
         featureSelection.performance,
         featureSelection.replay,
-        featureSelection.logs,
         typeScriptDetected,
+        reduceDataCollection,
         useInstrumentationAPI,
         useOnError,
       );
@@ -249,7 +287,7 @@ Please create your entry files manually using React Router v7 commands.`);
         selectedProject.keys[0].dsn.public,
         featureSelection.performance,
         featureSelection.replay,
-        featureSelection.logs,
+        reduceDataCollection,
         useInstrumentationAPI,
         useOnError,
       );
@@ -294,12 +332,15 @@ Please create your entry files manually using React Router v7 commands.`);
 
   await traceStep('Create server instrumentation file', async () => {
     try {
-      createServerInstrumentationFile(selectedProject.keys[0].dsn.public, {
-        performance: featureSelection.performance,
-        replay: featureSelection.replay,
-        logs: featureSelection.logs,
-        profiling: featureSelection.profiling,
-      });
+      createServerInstrumentationFile(
+        selectedProject.keys[0].dsn.public,
+        {
+          performance: featureSelection.performance,
+          replay: featureSelection.replay,
+          profiling: featureSelection.profiling,
+        },
+        reduceDataCollection,
+      );
     } catch (e) {
       clack.log.warn(
         'Could not create a server instrumentation file automatically.',
@@ -309,7 +350,7 @@ Please create your entry files manually using React Router v7 commands.`);
         selectedProject.keys[0].dsn.public,
         featureSelection.performance,
         featureSelection.profiling,
-        featureSelection.logs,
+        reduceDataCollection,
       );
 
       await showCopyPasteInstructions({
@@ -382,6 +423,7 @@ Please create your entry files manually using React Router v7 commands.`);
       await configureReactRouterVitePlugin(
         selectedProject.organization.slug,
         selectedProject.slug,
+        vitePluginImportPath,
       );
     } catch (e) {
       clack.log.warn(
@@ -393,6 +435,7 @@ Please create your entry files manually using React Router v7 commands.`);
         codeSnippet: getManualViteConfigContent(
           selectedProject.organization.slug,
           selectedProject.slug,
+          vitePluginImportPath,
         ),
         hint: 'This enables automatic sourcemap uploads during build for better error tracking',
       });
@@ -404,7 +447,10 @@ Please create your entry files manually using React Router v7 commands.`);
   // Configure React Router config for build hook
   await traceStep('Configure React Router build hook', async () => {
     try {
-      await configureReactRouterConfig(typeScriptDetected);
+      await configureReactRouterConfig(
+        typeScriptDetected,
+        vitePluginImportPath,
+      );
     } catch (e) {
       clack.log.warn(
         `Could not configure React Router build hook automatically.`,
@@ -412,7 +458,10 @@ Please create your entry files manually using React Router v7 commands.`);
 
       await showCopyPasteInstructions({
         filename: `react-router.config.${typeScriptDetected ? 'ts' : 'js'}`,
-        codeSnippet: getManualReactRouterConfigContent(typeScriptDetected),
+        codeSnippet: getManualReactRouterConfigContent(
+          typeScriptDetected,
+          vitePluginImportPath,
+        ),
         hint: 'This enables automatic sourcemap uploads at the end of the build process',
       });
 

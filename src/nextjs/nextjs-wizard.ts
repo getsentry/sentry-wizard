@@ -24,6 +24,7 @@ import {
   getPackageDotJson,
   getPackageManager,
   installPackage,
+  printSdkV11MigrationGuideIfOutdated,
   isUsingTypeScript,
   printWelcome,
   runFormatters,
@@ -61,7 +62,21 @@ import {
   hasRootLayoutFile,
   unwrapSentryConfigAst,
   wrapWithSentryConfig,
+  addWithSentryConfigImport,
+  isNextJsVersionSupported,
+  MIN_SUPPORTED_NEXTJS_MAJOR,
+  MIN_SDK_VERSION_WITH_CONFIG_SUBPATH,
+  getExampleApiRouteDynamicStrategy,
+  getWithSentryConfigImportPath,
+  getNextConfigModifyStrategy,
+  type NextConfigFileType,
 } from './utils';
+import { SENTRY_NEXTJS_ROOT_IMPORT_PATH } from './templates';
+import { warnIfNodeVersionUnsupportedBySdkV11 } from '../utils/node-version';
+import {
+  askShouldReduceDataCollection,
+  sdkSupportsDataCollection,
+} from '../utils/data-collection';
 
 export function runNextjsWizard(options: WizardOptions) {
   return withTelemetry(
@@ -87,6 +102,8 @@ export async function runNextjsWizardWithTelemetry(
 
   const typeScriptDetected = isUsingTypeScript();
 
+  warnIfNodeVersionUnsupportedBySdkV11();
+
   await confirmContinueIfNoOrDirtyGitRepo({
     ignoreGitChanges: options.ignoreGitChanges,
     cwd: undefined,
@@ -99,6 +116,17 @@ export async function runNextjsWizardWithTelemetry(
   const nextVersion = getPackageVersion('next', packageJson);
   Sentry.setTag('nextjs-version', getNextJsVersionBucket(nextVersion));
 
+  if (!isNextJsVersionSupported(nextVersion)) {
+    clack.log.warn(
+      `${chalk.yellow(
+        `Version 11 of the Sentry Next.js SDK requires Next.js ${MIN_SUPPORTED_NEXTJS_MAJOR} or newer, but this project uses ${chalk.bold(
+          `next@${nextVersion ?? 'unknown'}`,
+        )}.`,
+      )}
+The wizard will continue, but you may need to upgrade Next.js for the SDK to work.`,
+    );
+  }
+
   const projectData = await getOrAskForProjectData(
     options,
     'javascript-nextjs',
@@ -110,13 +138,44 @@ export async function runNextjsWizardWithTelemetry(
   );
   Sentry.setTag('sdk-already-installed', sdkAlreadyInstalled);
 
+  printSdkV11MigrationGuideIfOutdated('@sentry/nextjs', packageJson);
+
   const { packageManager: packageManagerFromInstallStep } =
     await installPackage({
-      packageName: '@sentry/nextjs@^10',
+      packageName: '@sentry/nextjs@^11',
       packageNameDisplayLabel: '@sentry/nextjs',
       alreadyInstalled: !!packageJson?.dependencies?.['@sentry/nextjs'],
       forceInstall,
     });
+
+  // `installPackage` may have skipped the install if the user declined the
+  // update prompt, so re-read package.json to learn which SDK is actually there.
+  const installedSdkVersion = getPackageVersion(
+    '@sentry/nextjs',
+    await getPackageDotJson(),
+  );
+  const withSentryConfigImportPath =
+    getWithSentryConfigImportPath(installedSdkVersion);
+  if (withSentryConfigImportPath === SENTRY_NEXTJS_ROOT_IMPORT_PATH) {
+    clack.log.warn(
+      `${chalk.yellow(
+        `Your project uses ${chalk.bold(
+          `@sentry/nextjs@${installedSdkVersion ?? 'unknown'}`,
+        )}, which predates ${MIN_SDK_VERSION_WITH_CONFIG_SUBPATH}.`,
+      )}
+The wizard will import ${chalk.cyan(
+        'withSentryConfig',
+      )} from the root package for now. Once you upgrade the SDK (required for v11), change the import in your Next.js config to ${chalk.cyan(
+        '@sentry/nextjs/config',
+      )}.`,
+    );
+  }
+
+  // From v11 on, the SDK collects rich context by default, so offer to
+  // reduce collection of data that can identify users.
+  const reduceDataCollection =
+    sdkSupportsDataCollection(installedSdkVersion, '^10.73.0') &&
+    (await askShouldReduceDataCollection());
 
   let selectedProject: SentryProjectData;
   let authToken: string;
@@ -142,7 +201,7 @@ export async function runNextjsWizardWithTelemetry(
     ({ selectedProject, authToken, selfHosted, sentryUrl } = projectData);
   }
 
-  const { logsEnabled } = await traceStep('configure-sdk', async () => {
+  await traceStep('configure-sdk', async () => {
     const tunnelRoute = await askShouldSetTunnelRoute();
 
     return await createOrMergeNextJsFiles(
@@ -151,7 +210,9 @@ export async function runNextjsWizardWithTelemetry(
       sentryUrl,
       {
         tunnelRoute,
+        withSentryConfigImportPath,
       },
+      reduceDataCollection,
       spotlight,
     );
   });
@@ -385,7 +446,7 @@ export async function runNextjsWizardWithTelemetry(
         selectedProject,
         sentryUrl,
         typeScriptDetected,
-        logsEnabled,
+        nextVersion,
       ),
     );
   }
@@ -453,6 +514,8 @@ ${chalk.dim(
 
 type SDKConfigOptions = {
   tunnelRoute: boolean;
+  /** Module `withSentryConfig` is imported from; depends on the installed SDK version. */
+  withSentryConfigImportPath: string;
 };
 
 async function createOrMergeNextJsFiles(
@@ -460,8 +523,9 @@ async function createOrMergeNextJsFiles(
   selfHosted: boolean,
   sentryUrl: string,
   sdkConfigOptions: SDKConfigOptions,
+  reduceDataCollection: boolean,
   spotlight = false,
-): Promise<{ logsEnabled: boolean }> {
+): Promise<void> {
   const dsn = selectedProject.keys[0].dsn.public;
   const selectedFeatures = await featureSelectionPrompt([
     {
@@ -477,13 +541,6 @@ async function createOrMergeNextJsFiles(
         'Session Replay',
       )} to get a video-like reproduction of errors during a user session?`,
       enabledHint: 'recommended, but increases bundle size',
-    },
-    {
-      id: 'logs',
-      prompt: `Do you want to enable ${chalk.bold(
-        'Logs',
-      )} to send your application logs to Sentry?`,
-      enabledHint: 'recommended',
     },
   ] as const);
 
@@ -545,6 +602,7 @@ async function createOrMergeNextJsFiles(
             dsn,
             configVariant,
             selectedFeatures,
+            reduceDataCollection,
             spotlight,
           ),
           { encoding: 'utf8', flag: 'w' },
@@ -713,7 +771,12 @@ async function createOrMergeNextJsFiles(
 
       const successfullyCreated = await createNewConfigFile(
         newInstrumentationClientHookPath,
-        getInstrumentationClientFileContents(dsn, selectedFeatures, spotlight),
+        getInstrumentationClientFileContents(
+          dsn,
+          selectedFeatures,
+          reduceDataCollection,
+          spotlight,
+        ),
       );
 
       if (!successfullyCreated) {
@@ -722,6 +785,7 @@ async function createOrMergeNextJsFiles(
           codeSnippet: getInstrumentationClientHookCopyPasteSnippet(
             dsn,
             selectedFeatures,
+            reduceDataCollection,
             spotlight,
           ),
           hint: "create the file if it doesn't already exist",
@@ -738,6 +802,7 @@ async function createOrMergeNextJsFiles(
         codeSnippet: getInstrumentationClientHookCopyPasteSnippet(
           dsn,
           selectedFeatures,
+          reduceDataCollection,
           spotlight,
         ),
       });
@@ -753,7 +818,7 @@ async function createOrMergeNextJsFiles(
       tunnelRoute: sdkConfigOptions.tunnelRoute,
     });
 
-    const nextConfigPossibleFilesMap = {
+    const nextConfigPossibleFilesMap: Record<NextConfigFileType, string> = {
       js: 'next.config.js',
       mjs: 'next.config.mjs',
       cjs: 'next.config.cjs',
@@ -762,37 +827,47 @@ async function createOrMergeNextJsFiles(
       cts: 'next.config.cts',
     };
 
-    const foundNextConfigFile = Object.entries(nextConfigPossibleFilesMap).find(
-      ([, fileName]) => fs.existsSync(path.join(process.cwd(), fileName)),
-    );
+    // `type: "module"` makes Node load `.js` files as ESM. It also tells us
+    // whether the user prefers ESM when we create a new config.
+    let isTypeModule = false;
+    try {
+      const packageJsonText = await fs.promises.readFile(
+        path.join(process.cwd(), 'package.json'),
+        'utf8',
+      );
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+      const packageJson = JSON.parse(packageJsonText);
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+      if (packageJson.type === 'module') {
+        isTypeModule = true;
+      }
+    } catch {
+      // noop
+    }
+
+    const foundNextConfigFile = (
+      Object.entries(nextConfigPossibleFilesMap) as [
+        NextConfigFileType,
+        string,
+      ][]
+    ).find(([, fileName]) => fs.existsSync(path.join(process.cwd(), fileName)));
 
     if (!foundNextConfigFile) {
       Sentry.setTag('next-config-strategy', 'create');
-
-      // Try to figure out whether the user prefers ESM
-      let isTypeModule = false;
-      try {
-        const packageJsonText = await fs.promises.readFile(
-          path.join(process.cwd(), 'package.json'),
-          'utf8',
-        );
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        const packageJson = JSON.parse(packageJsonText);
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-        if (packageJson.type === 'module') {
-          isTypeModule = true;
-        }
-      } catch {
-        // noop
-      }
 
       // We are creating `next.config.(m)js` files by default as they are supported by the most Next.js versions
       const configFilename = isTypeModule
         ? nextConfigPossibleFilesMap.mjs
         : nextConfigPossibleFilesMap.js;
       const configContent = isTypeModule
-        ? getNextjsConfigMjsTemplate(withSentryConfigOptionsTemplate)
-        : getNextjsConfigCjsTemplate(withSentryConfigOptionsTemplate);
+        ? getNextjsConfigMjsTemplate(
+            withSentryConfigOptionsTemplate,
+            sdkConfigOptions.withSentryConfigImportPath,
+          )
+        : getNextjsConfigCjsTemplate(
+            withSentryConfigOptionsTemplate,
+            sdkConfigOptions.withSentryConfigImportPath,
+          );
 
       await fs.promises.writeFile(
         path.join(process.cwd(), configFilename),
@@ -810,7 +885,12 @@ async function createOrMergeNextJsFiles(
     const [foundNextConfigFileType, foundNextConfigFileFilename] =
       foundNextConfigFile;
 
-    if (foundNextConfigFileType === 'js' || foundNextConfigFileType === 'cjs') {
+    const modifyStrategy = getNextConfigModifyStrategy(
+      foundNextConfigFileType,
+      isTypeModule,
+    );
+
+    if (modifyStrategy === 'append-cjs') {
       Sentry.setTag('next-config-strategy', 'modify');
 
       const nextConfigCjsContent = fs.readFileSync(
@@ -839,7 +919,10 @@ async function createOrMergeNextJsFiles(
       if (shouldInject) {
         await fs.promises.appendFile(
           path.join(process.cwd(), foundNextConfigFileFilename),
-          getNextjsConfigCjsAppendix(withSentryConfigOptionsTemplate),
+          getNextjsConfigCjsAppendix(
+            withSentryConfigOptionsTemplate,
+            sdkConfigOptions.withSentryConfigImportPath,
+          ),
           'utf8',
         );
 
@@ -853,12 +936,7 @@ async function createOrMergeNextJsFiles(
       Sentry.setTag('next-config-mod-result', 'success');
     }
 
-    if (
-      foundNextConfigFileType === 'mjs' ||
-      foundNextConfigFileType === 'mts' ||
-      foundNextConfigFileType === 'cts' ||
-      foundNextConfigFileType === 'ts'
-    ) {
+    if (modifyStrategy === 'wrap-esm') {
       const nextConfigMjsContent = fs.readFileSync(
         path.join(process.cwd(), foundNextConfigFileFilename),
         'utf8',
@@ -885,11 +963,10 @@ async function createOrMergeNextJsFiles(
       try {
         if (shouldInject) {
           const mod = parseModule(nextConfigMjsContent);
-          mod.imports.$add({
-            from: '@sentry/nextjs',
-            imported: 'withSentryConfig',
-            local: 'withSentryConfig',
-          });
+          addWithSentryConfigImport(
+            mod,
+            sdkConfigOptions.withSentryConfigImportPath,
+          );
 
           if (probablyIncludesSdk) {
             // Prevent double wrapping like: withSentryConfig(withSentryConfig(nextConfig), { ... })
@@ -988,7 +1065,10 @@ async function createOrMergeNextJsFiles(
 
         // eslint-disable-next-line no-console
         console.log(
-          getNextjsConfigEsmCopyPasteSnippet(withSentryConfigOptionsTemplate),
+          getNextjsConfigEsmCopyPasteSnippet(
+            withSentryConfigOptionsTemplate,
+            sdkConfigOptions.withSentryConfigImportPath,
+          ),
         );
 
         const shouldContinue = await abortIfCancelled(
@@ -1007,8 +1087,6 @@ async function createOrMergeNextJsFiles(
       }
     }
   });
-
-  return { logsEnabled: selectedFeatures.logs };
 }
 
 function hasDirectoryPathFromRoot(dirnameOrDirs: string | string[]): boolean {
@@ -1024,7 +1102,7 @@ async function createExamplePage(
   selectedProject: SentryProjectData,
   sentryUrl: string,
   typeScriptDetected: boolean,
-  logsEnabled: boolean,
+  nextVersion: string | undefined,
 ): Promise<void> {
   const hasSrcDirectory = hasDirectoryPathFromRoot('src');
   const hasRootAppDirectory = hasDirectoryPathFromRoot('app');
@@ -1094,7 +1172,6 @@ async function createExamplePage(
       sentryUrl,
       useClient: true,
       isTypeScript: typeScriptDetected,
-      logsEnabled,
     });
 
     fs.mkdirSync(path.join(appFolderPath, 'sentry-example-page'), {
@@ -1125,7 +1202,7 @@ async function createExamplePage(
       path.join(appFolderPath, 'api', 'sentry-example-api', newRouteFileName),
       getSentryExampleAppDirApiRoute({
         isTypeScript: typeScriptDetected,
-        logsEnabled,
+        dynamicStrategy: getExampleApiRouteDynamicStrategy(nextVersion),
       }),
       { encoding: 'utf8', flag: 'w' },
     );
@@ -1148,7 +1225,6 @@ async function createExamplePage(
       sentryUrl,
       useClient: false,
       isTypeScript: typeScriptDetected,
-      logsEnabled,
     });
 
     const examplePageFileName = `sentry-example-page.${
@@ -1179,7 +1255,6 @@ async function createExamplePage(
       path.join(process.cwd(), ...pagesFolderLocation, 'api', apiRouteFileName),
       getSentryExamplePagesDirApiRoute({
         isTypeScript: typeScriptDetected,
-        logsEnabled,
       }),
       { encoding: 'utf8', flag: 'w' },
     );

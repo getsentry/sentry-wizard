@@ -106,11 +106,13 @@ async function runWizardOnAngularProject(
       .expectOutput('Installed @sentry/angular with NPM.', {
         timeout: 240_000,
       })
+      .whenAsked(
+        'Do you want to reduce this to avoid sending personally identifiable information',
+      )
+      .respondWith(KEYS.ENTER) // No
       .whenAsked('Do you want to enable Tracing')
       .respondWith(KEYS.ENTER) // yes
       .whenAsked('Do you want to enable Session Replay')
-      .respondWith(KEYS.ENTER) // yes
-      .whenAsked('Do you want to enable Logs')
       .respondWith(KEYS.ENTER) // yes
       .expectOutput('initialized Sentry in main.ts', {
         timeout: 10_000,
@@ -193,8 +195,6 @@ function checkAngularProject(
       'tracesSampleRate: 1',
       'replaysSessionSampleRate: 0.1',
       'replaysOnErrorSampleRate: 1',
-      'enableLogs: true',
-      'sendDefaultPii: true',
     ]);
   });
 

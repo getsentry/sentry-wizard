@@ -43,12 +43,14 @@ async function runWizardOnReactRouterProject(
     .expectOutput('Installed @sentry/react-router', {
       timeout: 240_000,
     })
+    .whenAsked(
+      'Do you want to reduce this to avoid sending personally identifiable information',
+    )
+    .respondWith(KEYS.ENTER) // No
 
     .whenAsked('Do you want to enable Tracing')
     .respondWith(KEYS.ENTER)
     .whenAsked('Do you want to enable Session Replay')
-    .respondWith(KEYS.ENTER)
-    .whenAsked('Do you want to enable Logs')
     .respondWith(KEYS.ENTER)
     .whenAsked('Do you want to enable Profiling')
     .respondWith(KEYS.ENTER)
@@ -131,7 +133,6 @@ describe('React Router', () => {
         `Sentry.init({
   dsn: "${TEST_ARGS.PROJECT_DSN}",`,
         'integrations: [Sentry.reactRouterTracingIntegration(), Sentry.replayIntegration()]',
-        'enableLogs: true,',
         'tracesSampleRate: 1.0,',
       ]);
     });
@@ -157,7 +158,6 @@ describe('React Router', () => {
         "import * as Sentry from '@sentry/react-router';",
         `Sentry.init({
   dsn: "${TEST_ARGS.PROJECT_DSN}",`,
-        'enableLogs: true,',
       ]);
     });
 

@@ -84,15 +84,18 @@ async function runWizardOnRemixProject(
   return wizardInteraction
     .whenAsked('Please select your package manager.')
     .respondWith(KEYS.DOWN, KEYS.ENTER)
-    .whenAsked('to track the performance of your application?', {
-      timeout: 240_000, // package installation can take a while in CI
-    })
+    .whenAsked(
+      'Do you want to reduce this to avoid sending personally identifiable information',
+      {
+        timeout: 240_000, // package installation can take a while in CI
+      },
+    )
+    .respondWith(KEYS.ENTER) // No
+    .whenAsked('to track the performance of your application?')
     .respondWith(KEYS.ENTER)
     .whenAsked(
       'to get a video-like reproduction of errors during a user session?',
     )
-    .respondWith(KEYS.ENTER)
-    .whenAsked('to send your application logs to Sentry?')
     .respondWith(KEYS.ENTER)
     .whenAsked('Do you want to create an example page')
     .respondWith(KEYS.ENTER)
@@ -147,7 +150,6 @@ describe('Remix', () => {
         `init({
     dsn: "${TEST_ARGS.PROJECT_DSN}",
     tracesSampleRate: 1,
-    enableLogs: true,
 
     integrations: [browserTracingIntegration({
       useEffect,
@@ -159,8 +161,7 @@ describe('Remix', () => {
     })],
 
     replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1,
-    sendDefaultPii: true
+    replaysOnErrorSampleRate: 1
 })`,
       ]);
     });
@@ -179,8 +180,7 @@ describe('Remix', () => {
         'import * as Sentry from "@sentry/remix";',
         `Sentry.init({
     dsn: "${TEST_ARGS.PROJECT_DSN}",
-    tracesSampleRate: 1,
-    enableLogs: true
+    tracesSampleRate: 1
 })`,
       ]);
     });
@@ -262,7 +262,6 @@ describe('Remix', () => {
         `init({
     dsn: "${TEST_ARGS.PROJECT_DSN}",
     tracesSampleRate: 1,
-    enableLogs: true,
 
     integrations: [browserTracingIntegration({
       useEffect,
@@ -274,8 +273,7 @@ describe('Remix', () => {
     })],
 
     replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1,
-    sendDefaultPii: true
+    replaysOnErrorSampleRate: 1
 })`,
       ]);
     });
@@ -294,8 +292,7 @@ describe('Remix', () => {
         'import * as Sentry from "@sentry/remix";',
         `Sentry.init({
     dsn: "${TEST_ARGS.PROJECT_DSN}",
-    tracesSampleRate: 1,
-    enableLogs: true
+    tracesSampleRate: 1
 })`,
       ]);
     });

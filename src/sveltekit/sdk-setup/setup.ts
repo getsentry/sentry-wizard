@@ -22,6 +22,7 @@ import {
   showCopyPasteInstructions,
 } from '../../utils/clack';
 import { findFile, hasSentryContent } from '../../utils/ast-utils';
+import { getDataCollectionSnippet } from '../../utils/data-collection';
 
 import * as recast from 'recast';
 import x = recast.types;
@@ -55,13 +56,6 @@ export async function createOrMergeSvelteKitFiles(
       )} to get a video-like reproduction of errors during a user session?`,
       enabledHint: 'recommended, but increases bundle size',
     },
-    {
-      id: 'logs',
-      prompt: `Do you want to enable ${chalk.bold(
-        'Logs',
-      )} to send your application logs to Sentry?`,
-      enabledHint: 'recommended',
-    },
   ] as const);
 
   const { clientHooksPath, serverHooksPath } = getHooksConfigDirs(svelteConfig);
@@ -77,7 +71,7 @@ export async function createOrMergeSvelteKitFiles(
 
   const fileEnding = isUsingTypeScript() ? 'ts' : 'js';
 
-  const { dsn } = projectInfo;
+  const { dsn, reduceDataCollection } = projectInfo;
 
   if (setupForSvelteKitTracing) {
     await enableTracingAndInstrumentation(
@@ -87,12 +81,17 @@ export async function createOrMergeSvelteKitFiles(
 
     try {
       if (!originalInstrumentationServerFile) {
-        await createNewInstrumentationServerFile(dsn, selectedFeatures);
+        await createNewInstrumentationServerFile(
+          dsn,
+          selectedFeatures,
+          reduceDataCollection,
+        );
       } else {
         await mergeInstrumentationServerFile(
           originalInstrumentationServerFile,
           dsn,
           selectedFeatures,
+          reduceDataCollection,
         );
       }
     } catch (e) {
@@ -106,7 +105,11 @@ export async function createOrMergeSvelteKitFiles(
       debug(e);
 
       await showCopyPasteInstructions({
-        codeSnippet: getInstrumentationServerTemplate(dsn, selectedFeatures),
+        codeSnippet: getInstrumentationServerTemplate(
+          dsn,
+          selectedFeatures,
+          reduceDataCollection,
+        ),
         filename: `instrumentation.server.${
           fileEnding ?? isUsingTypeScript() ? 'ts' : 'js'
         }`,
@@ -128,6 +131,7 @@ export async function createOrMergeSvelteKitFiles(
       dsn,
       selectedFeatures,
       !setupForSvelteKitTracing,
+      reduceDataCollection,
     );
   } else {
     await mergeHooksFile(
@@ -136,6 +140,7 @@ export async function createOrMergeSvelteKitFiles(
       dsn,
       selectedFeatures,
       !setupForSvelteKitTracing,
+      reduceDataCollection,
     );
   }
 
@@ -150,6 +155,7 @@ export async function createOrMergeSvelteKitFiles(
       dsn,
       selectedFeatures,
       true,
+      reduceDataCollection,
     );
   } else {
     await mergeHooksFile(
@@ -158,6 +164,7 @@ export async function createOrMergeSvelteKitFiles(
       dsn,
       selectedFeatures,
       true,
+      reduceDataCollection,
     );
   }
 
@@ -205,14 +212,19 @@ async function createNewHooksFile(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
   setupForSvelteKitTracing: boolean,
+  reduceDataCollection: boolean,
 ): Promise<void> {
   const filledTemplate =
     hooktype === 'client'
-      ? getClientHooksTemplate(dsn, selectedFeatures)
-      : getServerHooksTemplate(dsn, selectedFeatures, setupForSvelteKitTracing);
+      ? getClientHooksTemplate(dsn, selectedFeatures, reduceDataCollection)
+      : getServerHooksTemplate(
+          dsn,
+          selectedFeatures,
+          setupForSvelteKitTracing,
+          reduceDataCollection,
+        );
 
   await fs.promises.mkdir(path.dirname(hooksFileDest), { recursive: true });
   await fs.promises.writeFile(hooksFileDest, filledTemplate);
@@ -225,12 +237,13 @@ async function createNewInstrumentationServerFile(
   dsn: string,
   selectedFeatures: {
     performance: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): Promise<void> {
   const filledTemplate = getInstrumentationServerTemplate(
     dsn,
     selectedFeatures,
+    reduceDataCollection,
   );
 
   const fileEnding = isUsingTypeScript() ? 'ts' : 'js';
@@ -271,9 +284,9 @@ async function mergeHooksFile(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
   includeSentryInit: boolean,
+  reduceDataCollection: boolean,
 ): Promise<void> {
   const originalHooksMod = await loadFile(hooksFile);
 
@@ -308,9 +321,19 @@ Skipping adding Sentry functionality to.`,
     await modifyAndRecordFail(
       () => {
         if (hookType === 'client') {
-          insertClientInitCall(dsn, originalHooksMod, selectedFeatures);
+          insertClientInitCall(
+            dsn,
+            originalHooksMod,
+            selectedFeatures,
+            reduceDataCollection,
+          );
         } else {
-          insertServerInitCall(dsn, originalHooksMod, selectedFeatures);
+          insertServerInitCall(
+            dsn,
+            originalHooksMod,
+            selectedFeatures,
+            reduceDataCollection,
+          );
         }
       },
       'init-call-injection',
@@ -362,8 +385,8 @@ async function mergeInstrumentationServerFile(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): Promise<void> {
   const originalInstrumentationServerMod = await loadFile(
     instrumentationServerFilePath,
@@ -399,6 +422,7 @@ Skipping adding Sentry functionality to it.`,
         dsn,
         originalInstrumentationServerMod,
         selectedFeatures,
+        reduceDataCollection,
       );
     },
     'init-call-injection',
@@ -418,6 +442,27 @@ Skipping adding Sentry functionality to it.`,
   Sentry.setTag(`modified-instrumentation-server`, 'success');
 }
 
+const DATA_COLLECTION_HINT = [
+  '',
+  '    dataCollection: {',
+  '      // To disable sending user data and HTTP bodies, uncomment the lines below. For more info visit:',
+  '      // https://docs.sentry.io/platforms/javascript/guides/sveltekit/configuration/options/#dataCollection',
+  '      // userInfo: false,',
+  '      // httpBodies: [],',
+  '    },',
+].join('\n');
+
+/**
+ * The active PII-reducing preset when the user opted in, the commented-out
+ * hint otherwise. Spliced into the generated `Sentry.init` code right before
+ * the closing `})`.
+ */
+function getDataCollectionInitCode(reduceDataCollection: boolean): string {
+  return reduceDataCollection
+    ? `\n${getDataCollectionSnippet('    ')}`
+    : DATA_COLLECTION_HINT;
+}
+
 export function insertClientInitCall(
   dsn: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -425,8 +470,8 @@ export function insertClientInitCall(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): void {
   const initCallComment = `
     // If you don't want to use Session Replay, remove the \`Replay\` integration,
@@ -438,8 +483,6 @@ export function insertClientInitCall(
     replaysSessionSampleRate?: number;
     replaysOnErrorSampleRate?: number;
     integrations?: string[];
-    enableLogs?: boolean;
-    sendDefaultPii?: boolean;
   } = {
     dsn,
   };
@@ -454,20 +497,21 @@ export function insertClientInitCall(
     initArgs.integrations = [builders.functionCall('Sentry.replayIntegration')];
   }
 
-  if (selectedFeatures.logs) {
-    initArgs.enableLogs = true;
-  }
-
-  initArgs.sendDefaultPii = true;
-
   // This assignment of any values is fine because we're just creating a function call in magicast
   // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
   const initCall = builders.functionCall('Sentry.init', initArgs);
 
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+  const generatedInitCode = generateCode(initCall).code;
+  const initCodeWithHint = generatedInitCode.replace(
+    /\n\}\)$/,
+    `,${getDataCollectionInitCode(reduceDataCollection)}\n})`,
+  );
+
   // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
   const initCallWithComment = builders.raw(
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-    `${initCallComment}\n${generateCode(initCall).code}`,
+    `${initCallComment}\n${initCodeWithHint}`,
   );
 
   const originalHooksModAST = originalHooksMod.$ast as Program;
@@ -489,14 +533,12 @@ function insertServerInitCall(
   originalMod: ProxifiedModule<any>,
   selectedFeatures: {
     performance: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): void {
   const initArgs: {
     dsn: string;
     tracesSampleRate?: number;
-    enableLogs?: boolean;
-    sendDefaultPii?: boolean;
   } = {
     dsn,
   };
@@ -505,15 +547,16 @@ function insertServerInitCall(
     initArgs.tracesSampleRate = 1.0;
   }
 
-  if (selectedFeatures.logs) {
-    initArgs.enableLogs = true;
-  }
-
-  initArgs.sendDefaultPii = true;
-
   // This assignment of any values is fine because we're just creating a function call in magicast
   // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
   const initCall = builders.functionCall('Sentry.init', initArgs);
+
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+  const generatedInitCode = generateCode(initCall).code;
+  const initCodeWithHint = generatedInitCode.replace(
+    /\n\}\)$/,
+    `,${getDataCollectionInitCode(reduceDataCollection)}\n})`,
+  );
 
   const originalModAST = originalMod.$ast as Program;
 
@@ -524,7 +567,7 @@ function insertServerInitCall(
     0,
     // @ts-expect-error - string works here because the AST is proxified by magicast
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-    generateCode(initCall).code,
+    initCodeWithHint,
   );
 }
 

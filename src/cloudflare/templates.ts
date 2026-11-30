@@ -1,9 +1,11 @@
+import { getDataCollectionSnippet } from '../utils/data-collection';
+
 export function getCloudflareWorkerTemplate(
   dsn: string,
   selectedFeatures: {
     performance: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): string {
   let performanceOptions = '';
   if (selectedFeatures.performance) {
@@ -12,18 +14,15 @@ export function getCloudflareWorkerTemplate(
 		tracesSampleRate: 1,`;
   }
 
-  let logsOptions = '';
-  if (selectedFeatures.logs) {
-    logsOptions = `
-		// Enable logs to be sent to Sentry
-		enableLogs: true,`;
-  }
+  const dataCollectionOptions = reduceDataCollection
+    ? `\n${getDataCollectionSnippet('\t\t')}`
+    : '';
 
   return `import * as Sentry from '@sentry/cloudflare';
 
 export default Sentry.withSentry(
 	(env) => ({
-		dsn: '${dsn}',${performanceOptions}${logsOptions}
+		dsn: '${dsn}',${performanceOptions}${dataCollectionOptions}
 	}),
 	{
 		async fetch(request, env, ctx): Promise<Response> {

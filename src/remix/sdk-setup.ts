@@ -25,6 +25,7 @@ import {
 } from 'magicast';
 import type { PackageDotJson } from '../utils/package-json';
 import { getPackageVersion } from '../utils/package-json';
+import { getDataCollectionSnippet } from '../utils/data-collection';
 import {
   getAfterImportsInsertionIndex,
   hasSentryContent,
@@ -73,8 +74,6 @@ interface SdkAstOptions {
   replaysSessionSampleRate?: number;
   replaysOnErrorSampleRate?: number;
   integrations?: Array<Proxified>;
-  enableLogs?: boolean;
-  sendDefaultPii?: boolean;
 }
 
 function getInitCallArgs(
@@ -83,7 +82,6 @@ function getInitCallArgs(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
 ) {
   const initCallArgs: SdkAstOptions = {
@@ -93,11 +91,6 @@ function getInitCallArgs(
   // Adding tracing sample rate for both client and server
   if (selectedFeatures.performance) {
     initCallArgs.tracesSampleRate = 1.0;
-  }
-
-  // Adding logs for both client and server
-  if (selectedFeatures.logs) {
-    initCallArgs.enableLogs = true;
   }
 
   // Adding integrations and replay options only for client
@@ -127,11 +120,28 @@ function getInitCallArgs(
       initCallArgs.replaysSessionSampleRate = 0.1;
       initCallArgs.replaysOnErrorSampleRate = 1.0;
     }
-
-    initCallArgs.sendDefaultPii = true;
   }
 
   return initCallArgs;
+}
+
+/**
+ * Splices the PII-reducing `dataCollection` preset (with its comment block)
+ * into generated init code. Magicast cannot express comments inside an
+ * options object, so the block is inserted textually before the closing `})`.
+ */
+function withDataCollectionPreset(
+  generatedInitCode: string,
+  reduceDataCollection: boolean,
+): string {
+  if (!reduceDataCollection) {
+    return generatedInitCode;
+  }
+
+  return generatedInitCode.replace(
+    /\n\}\)$/,
+    `,\n${getDataCollectionSnippet('    ')}\n})`,
+  );
 }
 
 function insertClientInitCall(
@@ -142,11 +152,17 @@ function insertClientInitCall(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): void {
   const initCallArgs = getInitCallArgs(dsn, 'client', selectedFeatures);
   const initCall = builders.functionCall('init', initCallArgs);
+
+  const generatedInitCode = withDataCollectionPreset(
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+    generateCode(initCall).code,
+    reduceDataCollection,
+  );
 
   const originalHooksModAST = originalHooksMod.$ast as Program;
   const initCallInsertionIndex =
@@ -156,8 +172,7 @@ function insertClientInitCall(
     initCallInsertionIndex,
     0,
     // @ts-expect-error - string works here because the AST is proxified by magicast
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-    generateCode(initCall).code,
+    generatedInitCode,
   );
 }
 
@@ -166,8 +181,8 @@ export function generateServerInstrumentationFile(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ) {
   // create an empty file named `instrument.server.mjs`
   const instrumentationFile = 'instrumentation.server.mjs';
@@ -182,6 +197,12 @@ export function generateServerInstrumentationFile(
   const initCallArgs = getInitCallArgs(dsn, 'server', selectedFeatures);
   const initCall = builders.functionCall('Sentry.init', initCallArgs);
 
+  const generatedInitCode = withDataCollectionPreset(
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+    generateCode(initCall).code,
+    reduceDataCollection,
+  );
+
   const instrumentationFileModAST = instrumentationFileMod.$ast as Program;
 
   const initCallInsertionIndex = getAfterImportsInsertionIndex(
@@ -192,8 +213,7 @@ export function generateServerInstrumentationFile(
     initCallInsertionIndex,
     0,
     // @ts-expect-error - string works here because the AST is proxified by magicast
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-    generateCode(initCall).code,
+    generatedInitCode,
   );
 
   return { instrumentationFile, instrumentationFileMod };
@@ -204,11 +224,15 @@ export async function createServerInstrumentationFile(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ) {
   const { instrumentationFile, instrumentationFileMod } =
-    generateServerInstrumentationFile(dsn, selectedFeatures);
+    generateServerInstrumentationFile(
+      dsn,
+      selectedFeatures,
+      reduceDataCollection,
+    );
 
   await writeFile(instrumentationFileMod.$ast, instrumentationFile);
 
@@ -220,12 +244,13 @@ export async function insertServerInstrumentationFile(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ) {
   const instrumentationFile = await createServerInstrumentationFile(
     dsn,
     selectedFeatures,
+    reduceDataCollection,
   );
 
   const expressServerPath = await findCustomExpressServerImplementation();
@@ -375,8 +400,8 @@ export function updateEntryClientMod(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
 ): ProxifiedModule<any> {
   const imports = ['init'];
@@ -411,7 +436,12 @@ export function updateEntryClientMod(
     });
   }
 
-  insertClientInitCall(dsn, originalEntryClientMod, selectedFeatures);
+  insertClientInitCall(
+    dsn,
+    originalEntryClientMod,
+    selectedFeatures,
+    reduceDataCollection,
+  );
 
   return originalEntryClientMod;
 }
@@ -422,8 +452,8 @@ export async function initializeSentryOnEntryClient(
   selectedFeatures: {
     performance: boolean;
     replay: boolean;
-    logs: boolean;
   },
+  reduceDataCollection: boolean,
 ): Promise<void> {
   const clientEntryFilename = `entry.client.${isTS ? 'tsx' : 'jsx'}`;
 
@@ -443,6 +473,7 @@ export async function initializeSentryOnEntryClient(
     originalEntryClientMod,
     dsn,
     selectedFeatures,
+    reduceDataCollection,
   );
 
   await writeFile(

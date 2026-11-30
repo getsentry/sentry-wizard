@@ -10,11 +10,16 @@ import {
   getOrAskForProjectData,
   getPackageDotJson,
   installPackage,
+  printSdkV11MigrationGuideIfOutdated,
   printWelcome,
   runPrettierIfInstalled,
 } from '../utils/clack';
 import { offerProjectScopedMcpConfig } from '../utils/clack/mcp-config';
-import { hasPackageInstalled } from '../utils/package-json';
+import {
+  askShouldReduceDataCollection,
+  sdkSupportsDataCollection,
+} from '../utils/data-collection';
+import { getPackageVersion, hasPackageInstalled } from '../utils/package-json';
 import type { WizardOptions } from '../utils/types';
 import { createSentryInitFile } from './sdk-setup';
 import { abortIfSpotlightNotSupported } from '../utils/abort-if-sportlight-not-supported';
@@ -25,6 +30,7 @@ import {
   defaultEntryPoint,
   getEntryPointFromWranglerConfig,
 } from './wrangler/get-entry-point-from-wrangler-config';
+import { warnIfNodeVersionUnsupportedBySdkV11 } from '../utils/node-version';
 
 export async function runCloudflareWizard(
   options: WizardOptions,
@@ -50,6 +56,8 @@ async function runCloudflareWizardWithTelemetry(
     telemetryEnabled,
   });
 
+  warnIfNodeVersionUnsupportedBySdkV11();
+
   await confirmContinueIfNoOrDirtyGitRepo({
     ignoreGitChanges: options.ignoreGitChanges,
     cwd: undefined,
@@ -74,12 +82,21 @@ async function runCloudflareWizardWithTelemetry(
 
   const { selectedProject } = projectData;
 
+  printSdkV11MigrationGuideIfOutdated('@sentry/cloudflare', packageJson);
+
   await installPackage({
-    packageName: '@sentry/cloudflare@^10',
+    packageName: '@sentry/cloudflare@^11',
     packageNameDisplayLabel: '@sentry/cloudflare',
     alreadyInstalled: hasPackageInstalled('@sentry/cloudflare', packageJson),
     forceInstall,
   });
+
+  // The install may have been skipped (user declined the update prompt), so
+  // re-read package.json to learn which SDK major is actually installed.
+  const installedSdkVersion = getPackageVersion(
+    '@sentry/cloudflare',
+    await getPackageDotJson(),
+  );
 
   const selectedFeatures = await featureSelectionPrompt([
     {
@@ -89,20 +106,20 @@ async function runCloudflareWizardWithTelemetry(
       )} to track the performance of your application?`,
       enabledHint: 'recommended',
     },
-    {
-      id: 'logs',
-      prompt: `Do you want to enable ${chalk.bold(
-        'Logs',
-      )} to send your application logs to Sentry?`,
-      enabledHint: 'recommended',
-    },
   ] as const);
+
+  // From v11 on, the SDK collects rich context by default, so offer to
+  // reduce collection of data that can identify users.
+  const reduceDataCollection =
+    sdkSupportsDataCollection(installedSdkVersion, '^10') &&
+    (await askShouldReduceDataCollection());
 
   await traceStep('Create Sentry initialization', async () => {
     try {
       await createSentryInitFile(
         selectedProject.keys[0].dsn.public,
         selectedFeatures,
+        reduceDataCollection,
       );
     } catch (e) {
       clack.log.warn(
@@ -115,14 +132,19 @@ async function runCloudflareWizardWithTelemetry(
   const mainFile = getEntryPointFromWranglerConfig();
 
   await traceStep('Update Wrangler config with Sentry requirements', () =>
-    updateWranglerConfig({
-      ...(mainFile ? {} : { main: defaultEntryPoint }),
-      compatibility_flags: ['nodejs_als'],
-      compatibility_date: new Date().toISOString().slice(0, 10),
-      version_metadata: {
-        binding: 'CF_VERSION_METADATA',
+    updateWranglerConfig(
+      {
+        ...(mainFile ? {} : { main: defaultEntryPoint }),
+        // The SDK needs Node.js compatibility. `nodejs_compat` is a superset of
+        // the `nodejs_als` flag older setups used, and the only one SDK v11 accepts.
+        compatibility_flags: ['nodejs_compat'],
+        compatibility_date: new Date().toISOString().slice(0, 10),
+        version_metadata: {
+          binding: 'CF_VERSION_METADATA',
+        },
       },
-    }),
+      { removeCompatibilityFlags: ['nodejs_als'] },
+    ),
   );
 
   await runPrettierIfInstalled({ cwd: undefined });
