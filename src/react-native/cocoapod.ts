@@ -115,8 +115,8 @@ export async function podInstall(dir = '.') {
   installSpinner.start("Running 'pod install'. This may take a few minutes...");
 
   try {
-    await bash.execute(`cd ${dir} && pod repo update`);
-    await bash.execute(`cd ${dir} && pod install --silent`);
+    await bash.execute('pod', ['repo', 'update'], { cwd: dir });
+    await bash.execute('pod', ['install', '--silent'], { cwd: dir });
     installSpinner.stop('Pods installed.');
     Sentry.setTag('pods-installed', true);
   } catch (e) {
