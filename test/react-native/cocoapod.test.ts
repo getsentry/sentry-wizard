@@ -380,11 +380,31 @@ describe('cocoapod', () => {
         await podInstall(workDir);
 
         // -- Assert --
+        expect(bash.execute).toHaveBeenCalledWith('pod', ['repo', 'update'], {
+          cwd: workDir,
+        });
         expect(bash.execute).toHaveBeenCalledWith(
-          `cd ${workDir} && pod repo update`,
+          'pod',
+          ['install', '--silent'],
+          { cwd: workDir },
         );
+      });
+
+      it('should run pod in a directory with spaces in its name', async () => {
+        // -- Arrange --
+        const dir = path.join(os.tmpdir(), 'My App', 'ios');
+
+        // -- Act --
+        await podInstall(dir);
+
+        // -- Assert --
+        expect(bash.execute).toHaveBeenCalledWith('pod', ['repo', 'update'], {
+          cwd: dir,
+        });
         expect(bash.execute).toHaveBeenCalledWith(
-          `cd ${workDir} && pod install --silent`,
+          'pod',
+          ['install', '--silent'],
+          { cwd: dir },
         );
       });
 
@@ -414,9 +434,13 @@ describe('cocoapod', () => {
         await podInstall();
 
         // -- Assert --
-        expect(bash.execute).toHaveBeenCalledWith(`cd . && pod repo update`);
+        expect(bash.execute).toHaveBeenCalledWith('pod', ['repo', 'update'], {
+          cwd: '.',
+        });
         expect(bash.execute).toHaveBeenCalledWith(
-          `cd . && pod install --silent`,
+          'pod',
+          ['install', '--silent'],
+          { cwd: '.' },
         );
       });
     });

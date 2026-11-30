@@ -28,7 +28,7 @@ export function createSentryCLIRC(
     fs.writeFileSync(gitignorePath, '.sentryclirc');
   } else {
     const gitIgnore = fs.readFileSync(gitignorePath).toString();
-    if (!gitIgnore.includes('.sentryclirc')) {
+    if (!gitignoreHasEntry(gitIgnore, '.sentryclirc')) {
       clack.log.info(
         `Appending .sentryclirc to .gitignore file at path: ${chalk.cyan(
           gitignorePath,
@@ -37,4 +37,20 @@ export function createSentryCLIRC(
       fs.appendFileSync(gitignorePath, '\n.sentryclirc\n');
     }
   }
+}
+
+/**
+ * Whether `.gitignore` content already has a line that ignores `filename`.
+ * Only an exact `filename` or `/filename` line counts, so a comment or another
+ * pattern that mentions the name does not.
+ */
+export function gitignoreHasEntry(
+  gitIgnore: string,
+  filename: string,
+): boolean {
+  return gitIgnore.split(/\r?\n/).some((line) => {
+    // Git drops trailing spaces from a pattern, but not leading ones.
+    const pattern = line.trimEnd();
+    return pattern === filename || pattern === `/${filename}`;
+  });
 }

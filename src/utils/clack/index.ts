@@ -30,6 +30,7 @@ import {
 import { fulfillsVersionRange } from '../semver';
 import type { Feature, SentryProjectData, WizardOptions } from '../types';
 import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from '../git';
+import { gitignoreHasEntry } from '../sentrycli-utils';
 
 export const SENTRY_DOT_ENV_FILE = '.env.sentry-build-plugin';
 export const SENTRY_CLI_RC_FILE = '.sentryclirc';
@@ -810,8 +811,10 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
   const gitignorePath = join(process.cwd(), '.gitignore');
 
   try {
-    const gitignoreContent = await fs.promises.readFile(gitignorePath, 'utf8');
-    if (gitignoreContent.split(/\r?\n/).includes(filename)) {
+    const gitignoreContent = fs.existsSync(gitignorePath)
+      ? await fs.promises.readFile(gitignorePath, 'utf8')
+      : '';
+    if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
         `${chalk.bold('.gitignore')} already has ${chalk.bold(
           filename,

@@ -4,10 +4,15 @@ import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('child_process', () => ({
+  execFile: vi.fn(),
   execFileSync: vi.fn(),
 }));
 
-import { commandSucceeds, detectSentryCli } from '../../src/utils/bash';
+import {
+  commandSucceeds,
+  detectSentryCli,
+  execute,
+} from '../../src/utils/bash';
 
 const localSentry = path.join(os.homedir(), '.local', 'bin', 'sentry');
 
@@ -107,6 +112,29 @@ describe('commandSucceeds', () => {
 
     expect(commandSucceeds('sentry', ['snapshots', 'upload', '--help'])).toBe(
       false,
+    );
+  });
+});
+
+describe('execute', () => {
+  it('runs the command without a shell in the given directory', async () => {
+    vi.mocked(child_process.execFile).mockImplementation(((
+      _command: string,
+      _args: string[],
+      _options: unknown,
+      callback: (error: Error | null, stdout: string, stderr: string) => void,
+    ) => {
+      callback(null, 'done', '');
+    }) as unknown as typeof child_process.execFile);
+
+    await expect(
+      execute('pod', ['install', '--silent'], { cwd: 'My App/ios' }),
+    ).resolves.toBe('done');
+    expect(child_process.execFile).toHaveBeenCalledWith(
+      'pod',
+      ['install', '--silent'],
+      { cwd: 'My App/ios' },
+      expect.any(Function),
     );
   });
 });
