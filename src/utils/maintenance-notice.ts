@@ -1,5 +1,5 @@
 const MAINTENANCE_NOTICE = `Sentry Wizard is in maintenance mode. It is moving to the Sentry CLI as \`sentry wizard\`.
-Learn more: https://github.com/getsentry/toolkit
+Learn more: https://cli.sentry.dev/commands/wizard/
 `;
 
 let printed = false;

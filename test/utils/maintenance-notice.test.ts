@@ -22,7 +22,7 @@ describe('printMaintenanceNotice', () => {
       expect.stringContaining('Sentry Wizard is in maintenance mode'),
     );
     expect(stderrWrite).toHaveBeenCalledWith(
-      expect.stringContaining('https://github.com/getsentry/toolkit'),
+      expect.stringContaining('https://cli.sentry.dev/commands/wizard/'),
     );
     expect(stdoutWrite).not.toHaveBeenCalled();
   });
