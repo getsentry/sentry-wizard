@@ -19,6 +19,7 @@ import { runSvelteKitWizard } from './sveltekit/sveltekit-wizard';
 import { runReactRouterWizard } from './react-router/react-router-wizard';
 import { runCloudflareWizard } from './cloudflare/cloudflare-wizard';
 import { enableDebugLogs } from './utils/debug';
+import { printMaintenanceNotice } from './utils/maintenance-notice';
 import type { PreselectedProject, WizardOptions } from './utils/types';
 import { WIZARD_VERSION } from './version';
 
@@ -105,6 +106,8 @@ function preSelectedProjectArgsToObject(
 }
 
 export async function run(argv: Args) {
+  printMaintenanceNotice();
+
   const finalArgs = {
     ...argv,
     ...readEnvironment(),

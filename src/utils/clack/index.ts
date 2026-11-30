@@ -583,7 +583,7 @@ export async function installPackage({
           'Encountered the following error during installation:',
           // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
         )}\n\n${e}\n\n${chalk.dim(
-          "The wizard has created a `sentry-wizard-installation-error-*.log` file. Review it for sensitive information before sharing it. If you think this issue is caused by the Sentry wizard, create an issue on GitHub and include the redacted log file's content:\nhttps://github.com/getsentry/sentry-wizard/issues",
+          "The wizard has created a `sentry-wizard-installation-error-*.log` file. Review it for sensitive information before sharing it. If you think this issue is caused by the Sentry wizard, create an issue on GitHub and include the redacted log file's content:\nhttps://github.com/getsentry/toolkit/issues",
         )}`,
       );
       await abort();
@@ -1421,7 +1421,7 @@ export async function getOrAskForProjectData(
     clack.log.error(`Didn't receive an auth token. This shouldn't happen :(
 
 Please let us know if you think this is a bug in the wizard:
-${chalk.cyan('https://github.com/getsentry/sentry-wizard/issues')}`);
+${chalk.cyan('https://github.com/getsentry/toolkit/issues')}`);
 
     clack.log.info(`In the meantime, we'll add a dummy auth token (${chalk.cyan(
       `"${DUMMY_AUTH_TOKEN}"`,
@@ -1655,7 +1655,7 @@ async function makeInitialWizardHashRequest(url: string): Promise<string> {
       clack.log.info(JSON.stringify(e, null, 2));
       await abort(
         chalk.red(
-          'Please check your configuration and try again.\n\n   Let us know if you think this is an issue with the wizard or Sentry: https://github.com/getsentry/sentry-wizard/issues',
+          'Please check your configuration and try again.\n\n   Let us know if you think this is an issue with the wizard or Sentry: https://github.com/getsentry/toolkit/issues',
         ),
       );
     } else {
@@ -1663,7 +1663,7 @@ async function makeInitialWizardHashRequest(url: string): Promise<string> {
       clack.log.info(JSON.stringify(e, null, 2));
       await abort(
         chalk.red(
-          'Please try again in a few minutes and let us know if this issue persists: https://github.com/getsentry/sentry-wizard/issues',
+          'Please try again in a few minutes and let us know if this issue persists: https://github.com/getsentry/toolkit/issues',
         ),
       );
     }

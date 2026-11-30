@@ -404,7 +404,7 @@ async function showGenericMcpConfig(
     chalk.dim(
       'Note: The exact configuration format may vary depending on your IDE.\n' +
         "If your IDE doesn't support MCP yet, please check back later or open an issue at:\n" +
-        'https://github.com/getsentry/sentry-wizard/issues',
+        'https://github.com/getsentry/toolkit/issues',
     ),
   );
 }

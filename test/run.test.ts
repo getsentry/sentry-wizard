@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const wizardMocks = vi.hoisted(() => ({
   legacyRun: vi.fn(),
+  printMaintenanceNotice: vi.fn(),
   readEnvironment: vi.fn(() => ({})),
   runAndroidWizard: vi.fn(),
   runAngularWizard: vi.fn(),
@@ -91,6 +92,10 @@ vi.mock('../src/utils/debug', () => ({
   enableDebugLogs: vi.fn(),
 }));
 
+vi.mock('../src/utils/maintenance-notice', () => ({
+  printMaintenanceNotice: wizardMocks.printMaintenanceNotice,
+}));
+
 vi.mock('../src/utils/clack', () => ({
   abortIfCancelled: async <T>(input: T | Promise<T>): Promise<T> => await input,
 }));
@@ -116,6 +121,16 @@ describe('run', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     wizardMocks.readEnvironment.mockReturnValue({});
+  });
+
+  it('prints the maintenance notice before running a wizard', async () => {
+    wizardMocks.runNextjsWizard.mockImplementationOnce(() => {
+      expect(wizardMocks.printMaintenanceNotice).toHaveBeenCalledTimes(1);
+    });
+
+    await run(getBaseArgs('nextjs'));
+
+    expect(wizardMocks.runNextjsWizard).toHaveBeenCalled();
   });
 
   it('routes appleSnapshots to the Apple Snapshots wizard with Apple target options', async () => {
