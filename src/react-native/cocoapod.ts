@@ -127,7 +127,7 @@ export async function podInstall(dir = '.') {
         'Encountered the following error during pods installation:',
         // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
       )}\n\n${e}\n\n${chalk.dim(
-        'If you think this issue is caused by the Sentry wizard, let us know here:\nhttps://github.com/getsentry/toolkit/issues',
+        'If you think this issue is caused by the Sentry wizard, let us know here:\nhttps://github.com/getsentry/sentry-wizard/issues',
       )}`,
     );
     Sentry.captureException('Sentry pod install failed.');

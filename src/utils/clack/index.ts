@@ -1421,7 +1421,7 @@ export async function getOrAskForProjectData(
     clack.log.error(`Didn't receive an auth token. This shouldn't happen :(
 
 Please let us know if you think this is a bug in the wizard:
-${chalk.cyan('https://github.com/getsentry/toolkit/issues')}`);
+${chalk.cyan('https://github.com/getsentry/sentry-wizard/issues')}`);
 
     clack.log.info(`In the meantime, we'll add a dummy auth token (${chalk.cyan(
       `"${DUMMY_AUTH_TOKEN}"`,
@@ -1655,7 +1655,7 @@ async function makeInitialWizardHashRequest(url: string): Promise<string> {
       clack.log.info(JSON.stringify(e, null, 2));
       await abort(
         chalk.red(
-          'Please check your configuration and try again.\n\n   Let us know if you think this is an issue with the wizard or Sentry: https://github.com/getsentry/toolkit/issues',
+          'Please check your configuration and try again.\n\n   Let us know if you think this is an issue with the wizard or Sentry: https://github.com/getsentry/sentry-wizard/issues',
         ),
       );
     } else {
@@ -1663,7 +1663,7 @@ async function makeInitialWizardHashRequest(url: string): Promise<string> {
       clack.log.info(JSON.stringify(e, null, 2));
       await abort(
         chalk.red(
-          'Please try again in a few minutes and let us know if this issue persists: https://github.com/getsentry/toolkit/issues',
+          'Please try again in a few minutes and let us know if this issue persists: https://github.com/getsentry/sentry-wizard/issues',
         ),
       );
     }

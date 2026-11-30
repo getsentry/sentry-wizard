@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- feat: Print a notice that Sentry Wizard is in maintenance mode and moving to the Sentry CLI as `sentry wizard`, and point issue links at getsentry/toolkit ([#PR_NUMBER](https://github.com/getsentry/sentry-wizard/pull/PR_NUMBER))
+- feat: Print a notice on start-up that Sentry Wizard is in maintenance mode and moving to the Sentry CLI as `sentry wizard` ([#PR_NUMBER](https://github.com/getsentry/sentry-wizard/pull/PR_NUMBER))
 - fix(apple): Run `xcodebuild` without a shell when reading Xcode build settings ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
 - fix(react-native): Run `pod install` without a shell ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
 - fix: Make sure the auth token files the wizard writes are in `.gitignore`, and create `.gitignore` when it is missing ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
