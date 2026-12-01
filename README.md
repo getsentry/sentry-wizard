@@ -11,6 +11,9 @@
 <h1>Sentry Wizard</h1>
 <h4>The Sentry Wizard helps you set up your React Native, Flutter, Apple, Android, Cordova, Electron, Next.js, Nuxt, Remix or SvelteKit projects with Sentry.</h4>
 
+> [!IMPORTANT]
+> Sentry Wizard is in maintenance mode and only gets critical fixes. It is moving to the [Sentry CLI](https://cli.sentry.dev) as [`sentry wizard`](https://cli.sentry.dev/commands/wizard/), developed in [getsentry/toolkit](https://github.com/getsentry/toolkit).
+
 [![npm version](https://img.shields.io/npm/v/@sentry/wizard.svg)](https://www.npmjs.com/package/@sentry/wizard)
 [![npm dm](https://img.shields.io/npm/dm/@sentry/wizard.svg)](https://www.npmjs.com/package/@sentry/wizard)
 [![npm dt](https://img.shields.io/npm/dt/@sentry/wizard.svg)](https://www.npmjs.com/package/@sentry/wizard)

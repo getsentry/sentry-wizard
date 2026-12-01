@@ -30,6 +30,7 @@ import {
 import { fulfillsVersionRange } from '../semver';
 import type { Feature, SentryProjectData, WizardOptions } from '../types';
 import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from '../git';
+import { gitignoreHasEntry } from '../sentrycli-utils';
 
 export const SENTRY_DOT_ENV_FILE = '.env.sentry-build-plugin';
 export const SENTRY_CLI_RC_FILE = '.sentryclirc';
@@ -582,7 +583,7 @@ export async function installPackage({
           'Encountered the following error during installation:',
           // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
         )}\n\n${e}\n\n${chalk.dim(
-          "The wizard has created a `sentry-wizard-installation-error-*.log` file. Review it for sensitive information before sharing it. If you think this issue is caused by the Sentry wizard, create an issue on GitHub and include the redacted log file's content:\nhttps://github.com/getsentry/sentry-wizard/issues",
+          "The wizard has created a `sentry-wizard-installation-error-*.log` file. Review it for sensitive information before sharing it. If you think this issue is caused by the Sentry wizard, create an issue on GitHub and include the redacted log file's content:\nhttps://github.com/getsentry/toolkit/issues",
         )}`,
       );
       await abort();
@@ -810,8 +811,10 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
   const gitignorePath = join(process.cwd(), '.gitignore');
 
   try {
-    const gitignoreContent = await fs.promises.readFile(gitignorePath, 'utf8');
-    if (gitignoreContent.split(/\r?\n/).includes(filename)) {
+    const gitignoreContent = fs.existsSync(gitignorePath)
+      ? await fs.promises.readFile(gitignorePath, 'utf8')
+      : '';
+    if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
         `${chalk.bold('.gitignore')} already has ${chalk.bold(
           filename,

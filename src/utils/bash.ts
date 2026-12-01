@@ -77,9 +77,17 @@ export async function installSentryCLI(): Promise<void> {
   await httpAsync;
 }
 
-export function execute(command: string): Promise<string> {
+/**
+ * Runs `command` with `args` in `cwd` and resolves with its stdout.
+ * Arguments are not passed through a shell.
+ */
+export function execute(
+  command: string,
+  args: string[] = [],
+  { cwd }: { cwd?: string } = {},
+): Promise<string> {
   return new Promise((resolve, reject) => {
-    child_process.exec(command, (error, stdout, _) => {
+    child_process.execFile(command, args, { cwd }, (error, stdout, _) => {
       if (error) {
         reject(error);
         return;

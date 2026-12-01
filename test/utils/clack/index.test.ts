@@ -408,6 +408,9 @@ describe('installPackage', () => {
     expect(clack.log.error).toHaveBeenCalledWith(
       expect.stringContaining('sentry-wizard-installation-error-*.log'),
     );
+    expect(clack.log.error).toHaveBeenCalledWith(
+      expect.stringContaining('https://github.com/getsentry/toolkit/issues'),
+    );
     expect(exitSpy).toHaveBeenCalledWith(1);
 
     writeFileSpy.mockRestore();

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- feat: Print a notice on start-up that Sentry Wizard is in maintenance mode and moving to the Sentry CLI as `sentry wizard` ([#1408](https://github.com/getsentry/sentry-wizard/pull/1408))
+- fix(apple): Run `xcodebuild` without a shell when reading Xcode build settings ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
+- fix(react-native): Run `pod install` without a shell ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
+- fix: Make sure the auth token files the wizard writes are in `.gitignore`, and create `.gitignore` when it is missing ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
 - fix(cloudflare): Do not overwrite an existing `src/index.ts`, set up newly created workers with Sentry, and do not report success when the worker could not be set up
 - fix(apple): Support the Sentry CLI v4 (`sentry`) in the iOS and Apple Snapshots wizards, falling back to `sentry-cli` ([#1403](https://github.com/getsentry/sentry-wizard/pull/1403))
 - fix(react-native): Do not change the Podfile or run `pod install` when the iOS project uses Swift Package Manager ([#1386](https://github.com/getsentry/sentry-wizard/pull/1386))
