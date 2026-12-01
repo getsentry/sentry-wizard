@@ -49,14 +49,22 @@ jobs:
           path: |
             ${{ github.workspace }}/.node-cache
       - name: Build SEA Binaries
+        if:
+          ${{ !(github.event_name == 'push' && (github.ref_name == 'master' ||
+          startsWith(github.ref_name, 'release/'))) }}
+        run:
+          yarn fossilize -n 22 -p linux-x64 -p linux-arm64 -p win-x64 -p
+          darwin-x64 -p darwin-arm64
+      - name: Build and Sign SEA Binaries
+        if:
+          ${{ github.event_name == 'push' && (github.ref_name == 'master' ||
+          startsWith(github.ref_name, 'release/')) }}
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
         run:
-          yarn fossilize -n 22${{ github.event_name == 'push' &&
-          (github.ref_name == 'master' || startsWith(github.ref_name,
-          'release/')) && ' --sign' || '' }} -p linux-x64 -p linux-arm64 -p
-          win-x64 -p darwin-x64 -p darwin-arm64
+          yarn fossilize -n 22 --sign -p linux-x64 -p linux-arm64 -p win-x64 -p
+          darwin-x64 -p darwin-arm64
       - name: Pack
         run: yarn pack
       - name: Archive Artifacts
