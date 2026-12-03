@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 9.2.0
 
 - feat: Print a notice on start-up that Sentry Wizard is in maintenance mode and moving to the Sentry CLI as `sentry wizard` ([#1408](https://github.com/getsentry/sentry-wizard/pull/1408))
 - fix(apple): Run `xcodebuild` without a shell when reading Xcode build settings ([#1407](https://github.com/getsentry/sentry-wizard/pull/1407))
